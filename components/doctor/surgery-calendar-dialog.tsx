@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { subscribeSurgeriesForMonth, scheduleSurgery, type Surgery } from "@/lib/surgeries"
 import { type Patient, formatDate } from "@/lib/patients"
+import { localIsoDate } from "@/lib/local-date"
 
 type SurgeryCalendarDialogProps = {
   open: boolean
@@ -30,7 +31,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
   const [surgeries, setSurgeries] = useState<Surgery[]>([])
   const [loading, setLoading] = useState(true)
 
-  const todayStr = today.toISOString().split("T")[0]
+  const todayStr = localIsoDate(today)
   const [selectedDateStr, setSelectedDateStr] = useState<string>(todayStr)
 
   // Quick schedule form state

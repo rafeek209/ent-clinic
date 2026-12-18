@@ -15,6 +15,7 @@ type AuthContextType = {
   user: User | null
   role: UserRole | null
   loading: boolean
+  roleError: string | null
   logout: () => Promise<void>
 }
 
@@ -22,12 +23,14 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   role: null,
   loading: true,
+  roleError: null,
   logout: async () => {},
 })
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [role, setRole] = useState<UserRole | null>(null)
+  const [roleError, setRoleError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -35,6 +38,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser)
+      setRoleError(null)
 
       if (currentUser) {
         const userDocRef = doc(db, "users", currentUser.uid)
@@ -47,6 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               // Driven strictly by the `role` field in `users/{uid}` Firestore document
               const firestoreRole = docSnap.data().role as UserRole
               setRole(firestoreRole)
+              setRoleError(null)
               setLoading(false)
             } else {
               // If user document does not exist yet in Firestore, initialize it
@@ -70,7 +75,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 setRole(assignedRole)
               } catch (e) {
                 console.error("Error creating initial user role document:", e)
-                setRole(assignedRole)
+                setRole(null)
+                setRoleError("Could not save this account role in the clinic database.")
               } finally {
                 setLoading(false)
               }
@@ -78,7 +84,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           },
           (error) => {
             console.error("Error listening to user role in Firestore:", error)
-            setRole("nurse")
+            setRole(null)
+            setRoleError("Could not load this account role from the clinic database.")
             setLoading(false)
           }
         )
@@ -88,6 +95,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           unsubscribeDoc = null
         }
         setRole(null)
+        setRoleError(null)
         setLoading(false)
       }
     })
@@ -102,13 +110,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await firebaseSignOut(auth)
       setRole(null)
+      setRoleError(null)
     } catch (error) {
       console.error("Error signing out:", error)
     }
   }
 
   return (
-    <AuthContext.Provider value={{ user, role, loading, logout }}>
+    <AuthContext.Provider value={{ user, role, loading, roleError, logout }}>
       {children}
     </AuthContext.Provider>
   )

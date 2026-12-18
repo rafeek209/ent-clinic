@@ -66,7 +66,7 @@ export async function fetchVisitsForDate(dateStr: string): Promise<PatientVisit[
     return visits
   } catch (err) {
     console.error("Error querying collectionGroup 'visits':", err)
-    return []
+    throw err instanceof Error ? err : new Error("Could not load visit logs.")
   }
 }
 

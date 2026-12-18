@@ -1,6 +1,10 @@
-import { doc, getDoc, setDoc, onSnapshot } from "firebase/firestore"
+import { doc, setDoc, onSnapshot } from "firebase/firestore"
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage"
 import { db, storage } from "@/lib/firebase"
+import {
+  sanitizePersistedImageUrl,
+  uploadImageWithCloudFallback,
+} from "@/lib/cloud-images"
 
 export type ExaminationPhoto = {
   id: string
@@ -57,13 +61,18 @@ export function subscribeMedicalRecord(
         callback({
           patientId,
           labNotes: data.labNotes ?? "",
-          xrayImageUrl: data.xrayImageUrl ?? null,
+          xrayImageUrl: sanitizePersistedImageUrl(data.xrayImageUrl),
           history: data.history ?? "",
-          historyImageUrl: data.historyImageUrl ?? null,
-          oldPrescriptionUrl: data.oldPrescriptionUrl ?? null,
+          historyImageUrl: sanitizePersistedImageUrl(data.historyImageUrl),
+          oldPrescriptionUrl: sanitizePersistedImageUrl(data.oldPrescriptionUrl),
           newPrescription: data.newPrescription ?? "",
           examinationNotes: data.examinationNotes ?? "",
-          examinations: Array.isArray(data.examinations) ? data.examinations : [],
+          examinations: Array.isArray(data.examinations)
+            ? data.examinations.map((exam: ExaminationPhoto) => ({
+                ...exam,
+                url: sanitizePersistedImageUrl(exam.url),
+              }))
+            : [],
         })
       } else {
         callback(getDefaultMedicalRecord(patientId))
@@ -72,7 +81,6 @@ export function subscribeMedicalRecord(
     (err) => {
       console.error("Error subscribing to medical record:", err)
       if (onError) onError(err)
-      callback(getDefaultMedicalRecord(patientId))
     }
   )
 }
@@ -87,33 +95,49 @@ export async function saveMedicalRecordToFirestore(record: MedicalRecord): Promi
     {
       patientId: record.patientId,
       labNotes: record.labNotes || "",
-      xrayImageUrl: record.xrayImageUrl || null,
+      xrayImageUrl: sanitizePersistedImageUrl(record.xrayImageUrl),
       history: record.history || "",
-      historyImageUrl: record.historyImageUrl || null,
-      oldPrescriptionUrl: record.oldPrescriptionUrl || null,
+      historyImageUrl: sanitizePersistedImageUrl(record.historyImageUrl),
+      oldPrescriptionUrl: sanitizePersistedImageUrl(record.oldPrescriptionUrl),
       newPrescription: record.newPrescription || "",
       examinationNotes: record.examinationNotes || "",
-      examinations: record.examinations || [],
+      examinations: (record.examinations || []).map((exam) => ({
+        ...exam,
+        url: sanitizePersistedImageUrl(exam.url),
+      })),
       updatedAt: new Date().toISOString(),
     },
     { merge: true }
   )
 }
 
-/**
- * Upload an image to Firebase Storage and return its public download URL.
- * Throws an error if Firebase Storage bucket is not enabled or fails.
- */
-export async function uploadMedicalImageToStorage(
+async function uploadMedicalImageToFirebaseStorage(
   patientId: string,
   file: File,
   folder: string
 ): Promise<string> {
-  const fileExt = file.name.split(".").pop() || "png"
+  const fileExt = file.name.split(".").pop() || "jpg"
   const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`
   const storageRef = ref(storage, `medical-records/${patientId}/${folder}/${fileName}`)
 
   const snapshot = await uploadBytes(storageRef, file)
   const downloadUrl = await getDownloadURL(snapshot.ref)
   return downloadUrl
+}
+
+/**
+ * Upload an image to the clinic image server.
+ * If that server is unreachable, try Firebase Storage, then Firestore.
+ */
+export async function uploadMedicalImageToStorage(
+  patientId: string,
+  file: File,
+  folder: string
+): Promise<string> {
+  return uploadImageWithCloudFallback(
+    patientId,
+    file,
+    folder,
+    uploadMedicalImageToFirebaseStorage
+  )
 }

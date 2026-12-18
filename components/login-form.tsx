@@ -33,26 +33,30 @@ export function LoginForm() {
       const user = userCredential.user
 
       // Initialize Firestore user profile doc if email indicates doctor/nurse role
-      if (email.toLowerCase().includes("fady") || email.toLowerCase().includes("doctor")) {
-        await setDoc(
-          doc(db, "users", user.uid),
-          {
-            email: user.email,
-            role: "doctor",
-            updatedAt: new Date().toISOString(),
-          },
-          { merge: true }
-        )
-      } else if (email.toLowerCase().includes("nurse")) {
-        await setDoc(
-          doc(db, "users", user.uid),
-          {
-            email: user.email,
-            role: "nurse",
-            updatedAt: new Date().toISOString(),
-          },
-          { merge: true }
-        )
+      try {
+        if (email.toLowerCase().includes("fady") || email.toLowerCase().includes("doctor")) {
+          await setDoc(
+            doc(db, "users", user.uid),
+            {
+              email: user.email,
+              role: "doctor",
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          )
+        } else if (email.toLowerCase().includes("nurse")) {
+          await setDoc(
+            doc(db, "users", user.uid),
+            {
+              email: user.email,
+              role: "nurse",
+              updatedAt: new Date().toISOString(),
+            },
+            { merge: true }
+          )
+        }
+      } catch (profileError) {
+        console.error("Signed in, but could not update the clinic user profile:", profileError)
       }
 
       setSuccessMsg("Logged in successfully!")
@@ -93,6 +97,7 @@ export function LoginForm() {
               height={80}
               priority
               className="h-20 w-auto object-contain mix-blend-multiply dark:bg-white/90 dark:p-2 dark:rounded-xl dark:mix-blend-normal"
+              style={{ width: "auto", height: "auto" }}
             />
           </div>
           <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">

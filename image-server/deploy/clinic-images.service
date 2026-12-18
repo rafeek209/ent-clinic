@@ -1,0 +1,17 @@
+[Unit]
+Description=Clinic image server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=clinic
+Group=clinic
+WorkingDirectory=/opt/clinic-images
+EnvironmentFile=/opt/clinic-images/.env
+ExecStart=/usr/local/bin/node /opt/clinic-images/server.js
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { X, Loader2, AlertCircle, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { emptyPatient, type Patient } from "@/lib/patients"
+import { localIsoDate } from "@/lib/local-date"
 
 type PatientFormDialogProps = {
   open: boolean
@@ -23,7 +24,7 @@ export function PatientFormDialog({ open, patient, onClose, onSubmit }: PatientF
     if (open) {
       setError(null)
       setIsSaving(false)
-      const today = new Date().toISOString().split("T")[0]
+      const today = localIsoDate()
       if (patient) {
         setValues({
           fullName: patient.fullName,

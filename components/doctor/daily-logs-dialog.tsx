@@ -5,6 +5,7 @@ import { X, Calendar, Users, Loader2, FileText, UserCheck, Trash2, AlertTriangle
 import { Button } from "@/components/ui/button"
 import { fetchVisitsForDate, deletePatientVisit, type PatientVisit } from "@/lib/visits"
 import { formatDate } from "@/lib/patients"
+import { localIsoDate } from "@/lib/local-date"
 
 type DailyLogsDialogProps = {
   open: boolean
@@ -12,10 +13,11 @@ type DailyLogsDialogProps = {
 }
 
 export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
-  const todayStr = new Date().toISOString().split("T")[0]
+  const todayStr = localIsoDate()
   const [selectedDate, setSelectedDate] = useState<string>(todayStr)
   const [visits, setVisits] = useState<PatientVisit[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [deletingVisit, setDeletingVisit] = useState<PatientVisit | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -24,9 +26,17 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
 
     async function loadLogs() {
       setLoading(true)
-      const data = await fetchVisitsForDate(selectedDate)
-      setVisits(data)
-      setLoading(false)
+      setLoadError(null)
+      try {
+        const data = await fetchVisitsForDate(selectedDate)
+        setVisits(data)
+      } catch (err) {
+        console.error("Error loading daily visit logs:", err)
+        setVisits([])
+        setLoadError("Could not load visit logs from the clinic database.")
+      } finally {
+        setLoading(false)
+      }
     }
 
     loadLogs()
@@ -117,6 +127,10 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
             <div className="flex h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin text-primary" />
               <span>Searching visit subcollections...</span>
+            </div>
+          ) : loadError ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <p className="text-sm font-medium text-destructive">{loadError}</p>
             </div>
           ) : visits.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">

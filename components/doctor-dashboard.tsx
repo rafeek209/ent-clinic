@@ -29,9 +29,11 @@ import { LoginForm } from "@/components/login-form"
 
 export function DoctorDashboard() {
   // 1. Call all React Hooks at the very top level before any conditional returns
-  const { user, role, loading: authLoading, logout } = useAuth()
+  const { user, role, loading: authLoading, roleError, logout } = useAuth()
   const [patients, setPatients] = useState<Patient[]>([])
   const [loadingPatients, setLoadingPatients] = useState(true)
+  const [patientsError, setPatientsError] = useState<string | null>(null)
+  const [recordError, setRecordError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [records, setRecords] = useState<Record<string, MedicalRecord>>({})
@@ -51,10 +53,18 @@ export function DoctorDashboard() {
     if (!user || role !== "doctor") return
 
     setLoadingPatients(true)
-    const unsubscribe = subscribePatients((updatedPatients) => {
-      setPatients(updatedPatients)
-      setLoadingPatients(false)
-    })
+    setPatientsError(null)
+    const unsubscribe = subscribePatients(
+      (updatedPatients) => {
+        setPatients(updatedPatients)
+        setPatientsError(null)
+        setLoadingPatients(false)
+      },
+      () => {
+        setPatientsError("Could not load patients from the clinic database.")
+        setLoadingPatients(false)
+      }
+    )
 
     return () => unsubscribe()
   }, [user, role])
@@ -65,9 +75,17 @@ export function DoctorDashboard() {
 
     setUploadError(null)
     setSaveSuccessMsg(false)
-    const unsubscribe = subscribeMedicalRecord(selectedId, (updatedRecord) => {
-      setRecords((prev) => ({ ...prev, [selectedId]: updatedRecord }))
-    })
+    setRecordError(null)
+    const unsubscribe = subscribeMedicalRecord(
+      selectedId,
+      (updatedRecord) => {
+        setRecords((prev) => ({ ...prev, [selectedId]: updatedRecord }))
+        setRecordError(null)
+      },
+      () => {
+        setRecordError("Could not load this medical record from the clinic database.")
+      }
+    )
 
     return () => unsubscribe()
   }, [selectedId])
@@ -94,6 +112,18 @@ export function DoctorDashboard() {
 
   if (!user) {
     return <LoginForm />
+  }
+
+  if (roleError) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-background p-6 text-center">
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Clinic database unavailable</h1>
+        <p className="max-w-md text-sm text-muted-foreground">{roleError}</p>
+        <Button variant="outline" onClick={() => logout()}>
+          Logout
+        </Button>
+      </div>
+    )
   }
 
   // Role Guard: Restrict Doctor View to users with the "doctor" role
@@ -188,9 +218,10 @@ export function DoctorDashboard() {
       handleRecordChange(updatedRecord)
       await saveMedicalRecordToFirestore(updatedRecord)
     } catch (err) {
-      console.error("Firebase Storage Upload Error:", err)
+      console.error("Cloud image upload error:", err)
+      handleRecordChange(activeRecord)
       setUploadError(
-        "Image upload failed — Firebase Storage may not be enabled or configured in Firebase Console. (Text notes can still be saved successfully)."
+        "Image upload failed. The photo was not saved. Text notes can still be saved."
       )
     } finally {
       setUploadingField(null)
@@ -221,9 +252,10 @@ export function DoctorDashboard() {
       handleRecordChange(updatedRecord)
       await saveMedicalRecordToFirestore(updatedRecord)
     } catch (err) {
-      console.error("Firebase Storage Upload Error:", err)
+      console.error("Cloud examination upload error:", err)
+      handleRecordChange(activeRecord)
       setUploadError(
-        "Examination photo upload failed — Firebase Storage may not be enabled or configured in Firebase Console. (Text notes can still be saved successfully)."
+        "Examination photo upload failed. The photo was not saved. Text notes can still be saved."
       )
     } finally {
       setUploadingField(null)
@@ -252,6 +284,7 @@ export function DoctorDashboard() {
               height={36}
               priority
               className="h-8 w-auto shrink-0 object-contain mix-blend-multiply dark:bg-white/90 dark:p-1 dark:rounded-lg dark:mix-blend-normal sm:h-9"
+              style={{ width: "auto", height: "auto" }}
             />
             <div className="min-w-0">
               <h1 className="text-sm font-semibold leading-tight text-foreground sm:text-base">ENT Clinic</h1>
@@ -325,6 +358,8 @@ export function DoctorDashboard() {
               <div className="flex h-32 items-center justify-center">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
               </div>
+            ) : patientsError ? (
+              <p className="px-2 py-6 text-center text-sm text-destructive">{patientsError}</p>
             ) : filtered.length === 0 ? (
               <p className="px-2 py-6 text-center text-sm text-muted-foreground">No patients found</p>
             ) : (
@@ -355,7 +390,7 @@ export function DoctorDashboard() {
                         <span className="flex items-center gap-1.5 font-medium text-foreground text-sm truncate">
                           <span>{patient.fullName}</span>
                           {patient.freeReExam && (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" title="Free Re-Exam Approved" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-label="Free Re-Exam Approved" />
                           )}
                         </span>
                         <span className="block text-xs text-muted-foreground truncate">
@@ -376,7 +411,12 @@ export function DoctorDashboard() {
             selectedPatient ? "flex" : "hidden md:flex"
           } min-w-0 flex-1 flex-col overflow-y-auto`}
         >
-          {selectedPatient && activeRecord ? (
+          {selectedPatient && recordError ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+              <h2 className="text-lg font-medium text-foreground">Medical record unavailable</h2>
+              <p className="max-w-sm text-sm text-muted-foreground">{recordError}</p>
+            </div>
+          ) : selectedPatient && activeRecord ? (
             <div className="mx-auto w-full max-w-4xl p-4 sm:p-6">
               {/* Mobile-only back button */}
               <button
@@ -468,6 +508,7 @@ export function DoctorDashboard() {
                   width={64}
                   height={64}
                   className="h-12 w-auto object-contain mix-blend-multiply dark:bg-white/90 dark:p-1 dark:rounded-lg dark:mix-blend-normal"
+                  style={{ width: "auto", height: "auto" }}
                 />
               </span>
               <h2 className="text-lg font-medium text-foreground">Select a patient</h2>

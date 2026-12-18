@@ -22,6 +22,7 @@ export function NurseDashboard() {
   const { user, role, loading: authLoading, logout } = useAuth()
   const [patients, setPatients] = useState<Patient[]>([])
   const [loadingPatients, setLoadingPatients] = useState(true)
+  const [patientsError, setPatientsError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingPatient, setEditingPatient] = useState<Patient | null>(null)
@@ -31,10 +32,18 @@ export function NurseDashboard() {
     if (!user) return
 
     setLoadingPatients(true)
-    const unsubscribe = subscribePatients((updatedPatients) => {
-      setPatients(updatedPatients)
-      setLoadingPatients(false)
-    })
+    setPatientsError(null)
+    const unsubscribe = subscribePatients(
+      (updatedPatients) => {
+        setPatients(updatedPatients)
+        setPatientsError(null)
+        setLoadingPatients(false)
+      },
+      () => {
+        setPatientsError("Could not load patients from the clinic database.")
+        setLoadingPatients(false)
+      }
+    )
 
     return () => unsubscribe()
   }, [user])
@@ -110,6 +119,7 @@ export function NurseDashboard() {
                 height={36}
                 priority
                 className="h-9 w-auto object-contain mix-blend-multiply dark:bg-white/90 dark:p-1 dark:rounded-lg dark:mix-blend-normal"
+                style={{ width: "auto", height: "auto" }}
               />
               <div>
                 <h1 className="text-base font-semibold leading-tight text-foreground sm:text-lg">
@@ -175,9 +185,19 @@ export function NurseDashboard() {
             {filteredPatients.length} patient{filteredPatients.length === 1 ? "" : "s"}
             {searchTerm ? " found" : ""}
           </p>
-          <span className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-            <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-            Firestore Connected
+          <span
+            className={`flex items-center gap-1.5 text-xs font-medium ${
+              patientsError
+                ? "text-destructive"
+                : "text-emerald-600 dark:text-emerald-400"
+            }`}
+          >
+            <span
+              className={`size-2 rounded-full ${
+                patientsError ? "bg-destructive" : "bg-emerald-500 animate-pulse"
+              }`}
+            />
+            {patientsError ? "Database unavailable" : "Firestore Connected"}
           </span>
         </div>
 
@@ -186,6 +206,10 @@ export function NurseDashboard() {
           <div className="flex h-64 w-full items-center justify-center rounded-xl border border-border bg-card">
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
             <span className="ml-2 text-sm text-muted-foreground">Loading patients from Firestore...</span>
+          </div>
+        ) : patientsError ? (
+          <div className="flex h-64 w-full items-center justify-center rounded-xl border border-destructive/30 bg-card px-6 text-center">
+            <p className="text-sm text-destructive">{patientsError}</p>
           </div>
         ) : (
           <PatientTable

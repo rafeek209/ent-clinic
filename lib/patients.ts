@@ -5,10 +5,10 @@ import {
   setDoc,
   addDoc,
   deleteDoc,
-  writeBatch,
   Timestamp,
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
+import { localIsoDate } from "@/lib/local-date"
 import { recordPatientVisit } from "@/lib/visits"
 
 export type Patient = {
@@ -22,69 +22,13 @@ export type Patient = {
   freeReExam?: boolean
 }
 
-const todayIso = new Date().toISOString().split("T")[0]
-
-// Mock seed data used to populate Firestore if collection is empty
-export const initialPatients: Patient[] = [
-  {
-    id: "1",
-    fullName: "Sarah Johnson",
-    age: 34,
-    address: "142 Maple Street, Springfield",
-    phones: ["555-0142", "555-0143"],
-    job: "Teacher",
-    lastVisit: todayIso,
-    freeReExam: true,
-  },
-  {
-    id: "2",
-    fullName: "Michael Chen",
-    age: 58,
-    address: "77 Oakwood Ave, Riverside",
-    phones: ["555-0199"],
-    job: "Accountant",
-    lastVisit: todayIso,
-    freeReExam: false,
-  },
-  {
-    id: "3",
-    fullName: "Amara Okafor",
-    age: 27,
-    address: "9 Birch Lane, Lakeview",
-    phones: ["555-0110"],
-    job: "Software Engineer",
-    lastVisit: todayIso,
-    freeReExam: false,
-  },
-  {
-    id: "4",
-    fullName: "David Martinez",
-    age: 45,
-    address: "301 Cedar Blvd, Hilltop",
-    phones: ["555-0177", "555-0178"],
-    job: "Electrician",
-    lastVisit: todayIso,
-    freeReExam: false,
-  },
-  {
-    id: "5",
-    fullName: "Fatima Al-Sayed",
-    age: 62,
-    address: "18 Willow Court, Downtown",
-    phones: ["555-0165"],
-    job: "Retired",
-    lastVisit: todayIso,
-    freeReExam: true,
-  },
-]
-
 export const emptyPatient: Omit<Patient, "id"> = {
   fullName: "",
   age: 0,
   address: "",
   phones: [""],
   job: "",
-  lastVisit: todayIso,
+  lastVisit: localIsoDate(),
   freeReExam: false,
 }
 
@@ -94,7 +38,7 @@ const PATIENTS_COLLECTION = "patients"
  * Parses raw Firestore values (Timestamp, Date, string) for 'last visit' into "YYYY-MM-DD" string.
  */
 export function parseLastVisit(raw: unknown): string {
-  if (!raw) return todayIso
+  if (!raw) return localIsoDate()
 
   if (
     typeof raw === "object" &&
@@ -103,18 +47,18 @@ export function parseLastVisit(raw: unknown): string {
     typeof (raw as { toDate: () => Date }).toDate === "function"
   ) {
     const d = (raw as { toDate: () => Date }).toDate()
-    return d.toISOString().split("T")[0]
+    return localIsoDate(d)
   }
 
   if (raw instanceof Date) {
-    return raw.toISOString().split("T")[0]
+    return localIsoDate(raw)
   }
 
   if (typeof raw === "string") {
     return raw.slice(0, 10)
   }
 
-  return todayIso
+  return localIsoDate()
 }
 
 /**
@@ -138,34 +82,6 @@ export function formatDate(dateStr?: string): string {
 }
 
 /**
- * Seed initial patients to Firestore if the collection is empty.
- */
-async function seedIfEmpty() {
-  try {
-    const batch = writeBatch(db)
-    for (const p of initialPatients) {
-      const docRef = doc(db, PATIENTS_COLLECTION, p.id)
-      const { id, lastVisit, ...data } = p
-      const [y, m, d] = (lastVisit || todayIso).split("-").map(Number)
-      batch.set(docRef, {
-        ...data,
-        "last visit": Timestamp.fromDate(new Date(y, m - 1, d)),
-      })
-    }
-    await batch.commit()
-
-    // Record initial visit history entries for seeded patients
-    for (const p of initialPatients) {
-      if (p.lastVisit) {
-        await recordPatientVisit(p.id, p.fullName, p.lastVisit)
-      }
-    }
-  } catch (err) {
-    console.error("Error seeding initial patients to Firestore:", err)
-  }
-}
-
-/**
  * Subscribe to real-time updates from Firestore 'patients' collection.
  */
 export function subscribePatients(
@@ -178,8 +94,7 @@ export function subscribePatients(
     colRef,
     (snapshot) => {
       if (snapshot.empty) {
-        seedIfEmpty()
-        callback(initialPatients)
+        callback([])
         return
       }
 
@@ -214,7 +129,6 @@ export function subscribePatients(
     (err) => {
       console.error("Firestore patients subscription error:", err)
       if (onError) onError(err)
-      callback(initialPatients)
     }
   )
 }

@@ -20,6 +20,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ImageUpload } from "@/components/doctor/image-upload"
+import { CloudImage } from "@/components/doctor/cloud-image"
 import type { MedicalRecord, ImageField } from "@/lib/medical-records"
 import {
   scheduleSurgery,
@@ -29,6 +30,7 @@ import {
   type Surgery,
 } from "@/lib/surgeries"
 import { formatDate } from "@/lib/patients"
+import { localIsoDate } from "@/lib/local-date"
 
 type TabKey = "investigations" | "history" | "prescriptions" | "examinations" | "surgery"
 
@@ -70,7 +72,7 @@ export function MedicalTabs({
   const [active, setActive] = useState<TabKey>("investigations")
 
   // Surgery tab state
-  const todayStr = new Date().toISOString().split("T")[0]
+  const todayStr = localIsoDate()
   const [patientSurgeries, setPatientSurgeries] = useState<Surgery[]>([])
   const [loadingSurgeries, setLoadingSurgeries] = useState(true)
 
@@ -306,8 +308,11 @@ export function MedicalTabs({
                   <div key={exam.id} className="rounded-lg border border-border bg-card p-2">
                     <div className="flex h-40 items-center justify-center overflow-hidden rounded-md bg-muted">
                       {exam.url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={exam.url || "/placeholder.svg"} alt={exam.description || "Examination photo"} className="h-full w-full object-cover" />
+                        <CloudImage
+                          src={exam.url}
+                          alt={exam.description || "Examination photo"}
+                          className="h-full w-full object-cover"
+                        />
                       ) : (
                         <Camera className="h-7 w-7 text-muted-foreground" aria-hidden="true" />
                       )}

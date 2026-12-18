@@ -4,6 +4,7 @@ import type React from "react"
 import { useRef } from "react"
 import { ImageIcon, Upload, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { CloudImage } from "@/components/doctor/cloud-image"
 
 type ImageUploadProps = {
   label: string
@@ -43,11 +44,10 @@ export function ImageUpload({
         {uploading ? (
           <div className="flex flex-col items-center gap-2 text-primary">
             <Loader2 className="h-8 w-8 animate-spin" />
-            <span className="text-sm font-medium">Uploading image to Storage...</span>
+            <span className="text-sm font-medium">Uploading image to cloud...</span>
           </div>
         ) : imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={imageUrl || "/placeholder.svg"} alt={alt} className="h-full w-full object-contain" />
+          <CloudImage src={imageUrl} alt={alt} className="h-full w-full object-contain" />
         ) : (
           <div className="flex flex-col items-center gap-2 text-muted-foreground">
             <ImageIcon className="h-8 w-8" aria-hidden="true" />
