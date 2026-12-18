@@ -1,4 +1,4 @@
-import { doc, setDoc, onSnapshot } from "firebase/firestore"
+import { collection, doc, setDoc, onSnapshot } from "firebase/firestore"
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage"
 import { db, storage } from "@/lib/firebase"
 import {
@@ -29,6 +29,25 @@ export type ImageField = "xrayImageUrl" | "historyImageUrl" | "oldPrescriptionUr
 
 const COLLECTION_NAME = "medicalRecords"
 
+function parseMedicalRecord(patientId: string, data: Record<string, unknown>): MedicalRecord {
+  return {
+    patientId,
+    labNotes: (data.labNotes as string) ?? "",
+    xrayImageUrl: sanitizePersistedImageUrl(data.xrayImageUrl as string | null),
+    history: (data.history as string) ?? "",
+    historyImageUrl: sanitizePersistedImageUrl(data.historyImageUrl as string | null),
+    oldPrescriptionUrl: sanitizePersistedImageUrl(data.oldPrescriptionUrl as string | null),
+    newPrescription: (data.newPrescription as string) ?? "",
+    examinationNotes: (data.examinationNotes as string) ?? "",
+    examinations: Array.isArray(data.examinations)
+      ? (data.examinations as ExaminationPhoto[]).map((exam) => ({
+          ...exam,
+          url: sanitizePersistedImageUrl(exam.url),
+        }))
+      : [],
+  }
+}
+
 export function getDefaultMedicalRecord(patientId: string): MedicalRecord {
   return {
     patientId,
@@ -57,29 +76,39 @@ export function subscribeMedicalRecord(
     docRef,
     (docSnap) => {
       if (docSnap.exists()) {
-        const data = docSnap.data()
-        callback({
-          patientId,
-          labNotes: data.labNotes ?? "",
-          xrayImageUrl: sanitizePersistedImageUrl(data.xrayImageUrl),
-          history: data.history ?? "",
-          historyImageUrl: sanitizePersistedImageUrl(data.historyImageUrl),
-          oldPrescriptionUrl: sanitizePersistedImageUrl(data.oldPrescriptionUrl),
-          newPrescription: data.newPrescription ?? "",
-          examinationNotes: data.examinationNotes ?? "",
-          examinations: Array.isArray(data.examinations)
-            ? data.examinations.map((exam: ExaminationPhoto) => ({
-                ...exam,
-                url: sanitizePersistedImageUrl(exam.url),
-              }))
-            : [],
-        })
+        callback(parseMedicalRecord(patientId, docSnap.data() as Record<string, unknown>))
       } else {
         callback(getDefaultMedicalRecord(patientId))
       }
     },
     (err) => {
       console.error("Error subscribing to medical record:", err)
+      if (onError) onError(err)
+    }
+  )
+}
+
+/**
+ * Subscribe to every medical record so doctor search can match examination text.
+ */
+export function subscribeMedicalRecords(
+  callback: (records: Record<string, MedicalRecord>) => void,
+  onError?: (error: Error) => void
+) {
+  return onSnapshot(
+    collection(db, COLLECTION_NAME),
+    (snapshot) => {
+      const records: Record<string, MedicalRecord> = {}
+      for (const docSnap of snapshot.docs) {
+        records[docSnap.id] = parseMedicalRecord(
+          docSnap.id,
+          docSnap.data() as Record<string, unknown>
+        )
+      }
+      callback(records)
+    },
+    (err) => {
+      console.error("Error subscribing to medical records:", err)
       if (onError) onError(err)
     }
   )

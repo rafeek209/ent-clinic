@@ -111,7 +111,6 @@ export function subscribeSurgeriesForPatient(
     (err) => {
       console.error("Error subscribing to patient surgeries:", err)
       if (onError) onError(err)
-      callback([])
     }
   )
 }
@@ -155,7 +154,6 @@ export function subscribeSurgeriesForMonth(
     (err) => {
       console.error("Error subscribing to surgeries collection:", err)
       if (onError) onError(err)
-      callback([])
     }
   )
 }

@@ -1,14 +1,15 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import Image from "next/image"
-import { Search, LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MedicalTabs } from "@/components/doctor/medical-tabs"
 import { PatientFormDialog } from "@/components/patient-form-dialog"
 import { DailyLogsDialog } from "@/components/doctor/daily-logs-dialog"
 import { SurgeryCalendarDialog } from "@/components/doctor/surgery-calendar-dialog"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { ClinicBrand } from "@/components/clinic-brand"
+import { PatientSearchFilters } from "@/components/patient-search-filters"
 import {
   type Patient,
   subscribePatients,
@@ -19,11 +20,18 @@ import {
 import {
   getDefaultMedicalRecord,
   subscribeMedicalRecord,
+  subscribeMedicalRecords,
   saveMedicalRecordToFirestore,
   uploadMedicalImageToStorage,
   type MedicalRecord,
   type ImageField,
 } from "@/lib/medical-records"
+import {
+  searchPatients,
+  type ExaminationFilter,
+  type PatientStatusFilter,
+  type SearchField,
+} from "@/lib/search"
 import { useAuth } from "@/lib/auth-context"
 import { LoginForm } from "@/components/login-form"
 
@@ -35,8 +43,15 @@ export function DoctorDashboard() {
   const [patientsError, setPatientsError] = useState<string | null>(null)
   const [recordError, setRecordError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
+  const [searchField, setSearchField] = useState<SearchField>("all")
+  const [statusFilter, setStatusFilter] = useState<PatientStatusFilter>("all")
+  const [examinationFilter, setExaminationFilter] = useState<ExaminationFilter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [records, setRecords] = useState<Record<string, MedicalRecord>>({})
+  const [recordDirty, setRecordDirty] = useState(false)
+  const selectedIdRef = useRef<string | null>(null)
+  const recordsRef = useRef<Record<string, MedicalRecord>>({})
+  const dirtyRef = useRef(false)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [logsDialogOpen, setLogsDialogOpen] = useState(false)
   const [calendarDialogOpen, setCalendarDialogOpen] = useState(false)
@@ -69,6 +84,41 @@ export function DoctorDashboard() {
     return () => unsubscribe()
   }, [user, role])
 
+  useEffect(() => {
+    selectedIdRef.current = selectedId
+  }, [selectedId])
+
+  useEffect(() => {
+    recordsRef.current = records
+  }, [records])
+
+  useEffect(() => {
+    dirtyRef.current = recordDirty
+  }, [recordDirty])
+
+  // Load every medical record so examination search and filters stay current.
+  useEffect(() => {
+    if (!user || role !== "doctor") return
+
+    const unsubscribe = subscribeMedicalRecords(
+      (updatedRecords) => {
+        setRecords((prev) => {
+          const next = { ...prev, ...updatedRecords }
+          const currentId = selectedIdRef.current
+          if (currentId && dirtyRef.current && prev[currentId]) {
+            next[currentId] = prev[currentId]
+          }
+          return next
+        })
+      },
+      () => {
+        setPatientsError("Could not load medical records for examination search.")
+      }
+    )
+
+    return () => unsubscribe()
+  }, [user, role])
+
   // Subscribe to real-time Firestore medical record updates for the selected patient
   useEffect(() => {
     if (!selectedId) return
@@ -76,9 +126,11 @@ export function DoctorDashboard() {
     setUploadError(null)
     setSaveSuccessMsg(false)
     setRecordError(null)
+    setRecordDirty(false)
     const unsubscribe = subscribeMedicalRecord(
       selectedId,
       (updatedRecord) => {
+        if (dirtyRef.current && selectedIdRef.current === selectedId) return
         setRecords((prev) => ({ ...prev, [selectedId]: updatedRecord }))
         setRecordError(null)
       },
@@ -90,11 +142,17 @@ export function DoctorDashboard() {
     return () => unsubscribe()
   }, [selectedId])
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return patients
-    return patients.filter((p) => p.fullName.toLowerCase().includes(q))
-  }, [patients, query])
+  const filtered = useMemo(
+    () =>
+      searchPatients(patients, {
+        query,
+        searchField,
+        status: statusFilter,
+        examination: examinationFilter,
+        records,
+      }),
+    [patients, query, searchField, statusFilter, examinationFilter, records]
+  )
 
   const selectedPatient = patients.find((p) => p.id === selectedId) ?? null
   const activeRecord: MedicalRecord | null = selectedPatient
@@ -147,16 +205,18 @@ export function DoctorDashboard() {
   }
 
   // 3. Event handlers & main render logic
-  function handleSearch(value: string) {
-    setQuery(value)
-  }
-
   function handleSelectPatient(id: string) {
+    if (recordDirty && selectedId && selectedId !== id) {
+      const leave = window.confirm("This medical record has unsaved changes. Leave without saving?")
+      if (!leave) return
+    }
+    setRecordDirty(false)
     setSelectedId(id)
   }
 
   function handleRecordChange(record: MedicalRecord) {
     setRecords((prev) => ({ ...prev, [record.patientId]: record }))
+    setRecordDirty(true)
   }
 
   async function handleSaveRecord(record: MedicalRecord) {
@@ -165,7 +225,8 @@ export function DoctorDashboard() {
     setUploadError(null)
     try {
       await saveMedicalRecordToFirestore(record)
-      handleRecordChange(record)
+      setRecords((prev) => ({ ...prev, [record.patientId]: record }))
+      setRecordDirty(false)
       setSaveSuccessMsg(true)
       setTimeout(() => setSaveSuccessMsg(false), 4000)
     } catch (err) {
@@ -190,6 +251,7 @@ export function DoctorDashboard() {
       await savePatientToFirestore({ ...patientData, freeReExam: checked }, id)
     } catch (err) {
       console.error("Failed to update free re-exam status:", err)
+      setUploadError("Could not update the free re-examination status.")
     } finally {
       setUpdatingFreeExam(false)
     }
@@ -203,23 +265,31 @@ export function DoctorDashboard() {
   }
 
   async function handleUploadImage(field: ImageField, file: File) {
-    if (!activeRecord || !selectedId) return
+    const patientId = selectedId
+    const startingRecord = patientId
+      ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
+      : null
+    if (!startingRecord || !patientId) return
     setUploadingField(field)
     setUploadError(null)
 
-    // Local preview immediately
     const localUrl = URL.createObjectURL(file)
-    const previewRecord = { ...activeRecord, [field]: localUrl }
-    handleRecordChange(previewRecord)
+    const previewRecord = { ...startingRecord, [field]: localUrl }
+    setRecords((prev) => ({ ...prev, [patientId]: previewRecord }))
 
     try {
-      const storageUrl = await uploadMedicalImageToStorage(selectedId, file, field)
-      const updatedRecord = { ...activeRecord, [field]: storageUrl }
-      handleRecordChange(updatedRecord)
+      const storageUrl = await uploadMedicalImageToStorage(patientId, file, field)
+      const latestRecord = recordsRef.current[patientId] ?? startingRecord
+      const updatedRecord = { ...latestRecord, [field]: storageUrl }
+      setRecords((prev) => ({ ...prev, [patientId]: updatedRecord }))
       await saveMedicalRecordToFirestore(updatedRecord)
+      if (selectedIdRef.current === patientId) setRecordDirty(false)
     } catch (err) {
       console.error("Cloud image upload error:", err)
-      handleRecordChange(activeRecord)
+      setRecords((prev) => {
+        const current = prev[patientId] ?? startingRecord
+        return { ...prev, [patientId]: { ...current, [field]: startingRecord[field] } }
+      })
       setUploadError(
         "Image upload failed. The photo was not saved. Text notes can still be saved."
       )
@@ -229,7 +299,11 @@ export function DoctorDashboard() {
   }
 
   async function handleUploadExamPhoto(file: File) {
-    if (!activeRecord || !selectedId) return
+    const patientId = selectedId
+    const startingRecord = patientId
+      ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
+      : null
+    if (!startingRecord || !patientId) return
     setUploadingField("examinations")
     setUploadError(null)
 
@@ -237,23 +311,34 @@ export function DoctorDashboard() {
     const localUrl = URL.createObjectURL(file)
     const previewExam = { id: tempId, url: localUrl, description: "" }
     const previewRecord = {
-      ...activeRecord,
-      examinations: [...activeRecord.examinations, previewExam],
+      ...startingRecord,
+      examinations: [...startingRecord.examinations, previewExam],
     }
-    handleRecordChange(previewRecord)
+    setRecords((prev) => ({ ...prev, [patientId]: previewRecord }))
 
     try {
-      const storageUrl = await uploadMedicalImageToStorage(selectedId, file, "examinations")
+      const storageUrl = await uploadMedicalImageToStorage(patientId, file, "examinations")
+      const latestRecord = recordsRef.current[patientId] ?? startingRecord
       const updatedExam = { id: tempId, url: storageUrl, description: "" }
       const updatedRecord = {
-        ...activeRecord,
-        examinations: [...activeRecord.examinations.filter((e) => e.id !== tempId), updatedExam],
+        ...latestRecord,
+        examinations: [...latestRecord.examinations.filter((e) => e.id !== tempId), updatedExam],
       }
-      handleRecordChange(updatedRecord)
+      setRecords((prev) => ({ ...prev, [patientId]: updatedRecord }))
       await saveMedicalRecordToFirestore(updatedRecord)
+      if (selectedIdRef.current === patientId) setRecordDirty(false)
     } catch (err) {
       console.error("Cloud examination upload error:", err)
-      handleRecordChange(activeRecord)
+      setRecords((prev) => {
+        const current = prev[patientId] ?? startingRecord
+        return {
+          ...prev,
+          [patientId]: {
+            ...current,
+            examinations: current.examinations.filter((exam) => exam.id !== tempId),
+          },
+        }
+      })
       setUploadError(
         "Examination photo upload failed. The photo was not saved. Text notes can still be saved."
       )
@@ -262,7 +347,7 @@ export function DoctorDashboard() {
     }
   }
 
-  function handlePrintPrescription(record: MedicalRecord) {
+  function handlePrintPrescription(_record: MedicalRecord) {
     window.print()
   }
 
@@ -276,21 +361,11 @@ export function DoctorDashboard() {
       <header className="flex flex-col gap-3 border-b border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
         {/* Top-Left: Logo, title, and ThemeToggle */}
         <div className="flex items-center gap-3 sm:gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <Image
-              src="/logo.png"
-              alt="ENT Clinic Logo"
-              width={90}
-              height={36}
-              priority
-              className="h-8 w-auto shrink-0 object-contain mix-blend-multiply dark:bg-white/90 dark:p-1 dark:rounded-lg dark:mix-blend-normal sm:h-9"
-              style={{ width: "auto", height: "auto" }}
-            />
-            <div className="min-w-0">
-              <h1 className="text-sm font-semibold leading-tight text-foreground sm:text-base">ENT Clinic</h1>
+          <ClinicBrand
+            subtitle={
               <p className="truncate text-xs text-muted-foreground">Doctor View • {user.email}</p>
-            </div>
-          </div>
+            }
+          />
           <div className="hidden border-l border-border pl-3 sm:block">
             <ThemeToggle />
           </div>
@@ -334,23 +409,25 @@ export function DoctorDashboard() {
         <aside
           className={`${
             selectedId ? "hidden md:flex" : "flex"
-          } w-full flex-col border-r border-border bg-card md:w-72 md:flex`}
+          } w-full flex-col border-r border-border bg-card md:w-80 md:flex`}
         >
           <div className="border-b border-border p-4">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => handleSearch(e.target.value)}
-                placeholder="Search patients..."
-                aria-label="Search patients"
-                className="w-full rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
-              />
-            </div>
+            <PatientSearchFilters
+              compact
+              query={query}
+              onQueryChange={setQuery}
+              searchField={searchField}
+              onSearchFieldChange={setSearchField}
+              status={statusFilter}
+              onStatusChange={setStatusFilter}
+              examination={examinationFilter}
+              onExaminationChange={setExaminationFilter}
+              includeExamination
+              placeholder="Search name, phone, examination..."
+            />
+            <p className="mt-2 text-xs text-muted-foreground">
+              {filtered.length} patient{filtered.length === 1 ? "" : "s"}
+            </p>
           </div>
 
           <nav className="flex-1 space-y-1.5 overflow-y-auto p-3" aria-label="Patient list">
@@ -388,7 +465,7 @@ export function DoctorDashboard() {
                       </span>
                       <span className="min-w-0">
                         <span className="flex items-center gap-1.5 font-medium text-foreground text-sm truncate">
-                          <span>{patient.fullName}</span>
+                          <span dir="auto">{patient.fullName}</span>
                           {patient.freeReExam && (
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-label="Free Re-Exam Approved" />
                           )}
@@ -420,7 +497,14 @@ export function DoctorDashboard() {
             <div className="mx-auto w-full max-w-4xl p-4 sm:p-6">
               {/* Mobile-only back button */}
               <button
-                onClick={() => setSelectedId(null)}
+                onClick={() => {
+                  if (recordDirty) {
+                    const leave = window.confirm("This medical record has unsaved changes. Leave without saving?")
+                    if (!leave) return
+                  }
+                  setRecordDirty(false)
+                  setSelectedId(null)
+                }}
                 className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground md:hidden"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -501,16 +585,7 @@ export function DoctorDashboard() {
             </div>
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                <Image
-                  src="/logo.png"
-                  alt="ENT Clinic Logo"
-                  width={64}
-                  height={64}
-                  className="h-12 w-auto object-contain mix-blend-multiply dark:bg-white/90 dark:p-1 dark:rounded-lg dark:mix-blend-normal"
-                  style={{ width: "auto", height: "auto" }}
-                />
-              </span>
+              <ClinicBrand size="empty" />
               <h2 className="text-lg font-medium text-foreground">Select a patient</h2>
               <p className="max-w-sm text-sm text-muted-foreground">
                 Choose a patient from the list on the left to view and edit their medical dashboard.

@@ -13,12 +13,22 @@ type PatientTableProps = {
 
 export function PatientTable({ patients, onEdit, onDelete }: PatientTableProps) {
   const [deleteTarget, setDeleteTarget] = useState<Patient | null>(null)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
-  function confirmDelete() {
-    if (deleteTarget && onDelete) {
-      onDelete(deleteTarget)
+  async function confirmDelete() {
+    if (!deleteTarget || !onDelete) return
+    setIsDeleting(true)
+    setDeleteError(null)
+    try {
+      await onDelete(deleteTarget)
+      setDeleteTarget(null)
+    } catch (error) {
+      console.error("Delete patient error:", error)
+      setDeleteError("Could not delete this patient. Please try again.")
+    } finally {
+      setIsDeleting(false)
     }
-    setDeleteTarget(null)
   }
 
   if (patients.length === 0) {
@@ -60,7 +70,7 @@ export function PatientTable({ patients, onEdit, onDelete }: PatientTableProps) 
               >
                 <td className="px-6 py-4 font-medium text-foreground">
                   <div className="flex items-center gap-2">
-                    <span>{patient.fullName}</span>
+                    <span dir="auto">{patient.fullName}</span>
                   </div>
                 </td>
                 <td className="px-6 py-4 text-muted-foreground">{patient.age}</td>
@@ -125,7 +135,7 @@ export function PatientTable({ patients, onEdit, onDelete }: PatientTableProps) 
             <li key={patient.id} className="flex items-start justify-between gap-3 p-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <p className="font-medium text-foreground">{patient.fullName}</p>
+                  <p dir="auto" className="font-medium text-foreground">{patient.fullName}</p>
                   {patient.freeReExam && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                       <CheckCircle2 className="size-3" />
@@ -193,17 +203,21 @@ export function PatientTable({ patients, onEdit, onDelete }: PatientTableProps) 
               <h3 className="text-lg font-semibold text-foreground">Confirm Deletion</h3>
             </div>
             <p className="text-sm text-muted-foreground mb-6">
-              Are you sure you want to delete patient <strong className="text-foreground">{deleteTarget.fullName}</strong>? This action cannot be undone and will permanently remove their document from Firestore.
+              Are you sure you want to delete patient <strong className="text-foreground">{deleteTarget.fullName}</strong>? This action cannot be undone and will permanently remove the patient, visits, medical record, surgeries, and stored photos.
             </p>
+            {deleteError && (
+              <p className="mb-4 text-sm text-destructive">{deleteError}</p>
+            )}
             <div className="flex items-center justify-end gap-3">
-              <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={isDeleting}>
                 Cancel
               </Button>
               <Button
                 onClick={confirmDelete}
+                disabled={isDeleting}
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               >
-                Confirm Delete
+                {isDeleting ? "Deleting..." : "Confirm Delete"}
               </Button>
             </div>
           </div>

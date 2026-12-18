@@ -1,13 +1,13 @@
 "use client"
 
 import { useState } from "react"
-import Image from "next/image"
 import { signInWithEmailAndPassword } from "firebase/auth"
 import { doc, setDoc } from "firebase/firestore"
 import { Lock, Mail, UserCheck, AlertCircle, Loader2 } from "lucide-react"
 import { auth, db } from "@/lib/firebase"
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { ClinicBrand } from "@/components/clinic-brand"
 
 export function LoginForm() {
   const [email, setEmail] = useState("")
@@ -89,21 +89,9 @@ export function LoginForm() {
 
       <div className="w-full max-w-md space-y-6">
         <div className="text-center flex flex-col items-center">
-          <div className="flex items-center justify-center">
-            <Image
-              src="/logo.png"
-              alt="ENT Clinic Logo"
-              width={160}
-              height={80}
-              priority
-              className="h-20 w-auto object-contain mix-blend-multiply dark:bg-white/90 dark:p-2 dark:rounded-xl dark:mix-blend-normal"
-              style={{ width: "auto", height: "auto" }}
-            />
-          </div>
-          <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            ENT Clinic
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <ClinicBrand size="login" />
+          <h1 className="sr-only">ENT Clinic</h1>
+          <p className="mt-3 text-sm text-muted-foreground">
             Sign in to access your clinic dashboard
           </p>
         </div>

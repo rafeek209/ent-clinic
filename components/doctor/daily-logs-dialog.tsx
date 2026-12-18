@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { X, Calendar, Users, Loader2, FileText, UserCheck, Trash2, AlertTriangle } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { X, Calendar, Users, Loader2, FileText, UserCheck, Trash2, AlertTriangle, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { fetchVisitsForDate, deletePatientVisit, type PatientVisit } from "@/lib/visits"
 import { formatDate } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
+import { searchByName } from "@/lib/search"
 
 type DailyLogsDialogProps = {
   open: boolean
@@ -20,6 +21,8 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [deletingVisit, setDeletingVisit] = useState<PatientVisit | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
+  const [visitQuery, setVisitQuery] = useState("")
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -42,6 +45,11 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
     loadLogs()
   }, [open, selectedDate])
 
+  const filteredVisits = useMemo(
+    () => searchByName(visits, visitQuery),
+    [visits, visitQuery]
+  )
+
   if (!open) return null
 
   async function handleConfirmDelete() {
@@ -51,8 +59,10 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
       await deletePatientVisit(deletingVisit.patientId, deletingVisit.id)
       setVisits((prev) => prev.filter((v) => v.id !== deletingVisit.id))
       setDeletingVisit(null)
+      setDeleteError(null)
     } catch (err) {
       console.error("Error deleting visit:", err)
+      setDeleteError("Could not delete this visit log. Please try again.")
     } finally {
       setIsDeleting(false)
     }
@@ -116,8 +126,22 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
           <div className="flex items-center gap-2 rounded-lg bg-primary/10 px-3.5 py-1.5 text-primary">
             <Users className="h-4 w-4" />
             <span className="text-xs font-semibold">
-              Total Visits: <span className="text-sm">{visits.length}</span>
+              Total Visits: <span className="text-sm">{filteredVisits.length}</span>
             </span>
+          </div>
+        </div>
+
+        <div className="border-b border-border px-4 py-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={visitQuery}
+              onChange={(e) => setVisitQuery(e.target.value)}
+              placeholder="Search visit logs by patient name..."
+              aria-label="Search visit logs by patient name"
+              className="w-full rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
+            />
           </div>
         </div>
 
@@ -142,13 +166,18 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
                 Try picking another date or updating patient last visit dates.
               </p>
             </div>
+          ) : filteredVisits.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <p className="text-sm font-medium text-foreground">No matching visit logs</p>
+              <p className="text-xs text-muted-foreground mt-1">Try a similar name or clear the search.</p>
+            </div>
           ) : (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground px-3 py-1">
                 <span>Patient Name</span>
                 <span>Logged Date / Time</span>
               </div>
-              {visits.map((visit) => (
+              {filteredVisits.map((visit) => (
                 <div
                   key={visit.id}
                   className="flex items-center justify-between rounded-lg border border-border bg-card p-3 shadow-xs hover:border-primary/40 transition-colors"
@@ -157,7 +186,7 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                       <UserCheck className="h-4 w-4" />
                     </span>
-                    <span className="text-sm font-semibold text-foreground">
+                    <span dir="auto" className="text-sm font-semibold text-foreground">
                       {visit.patientName}
                     </span>
                   </div>
@@ -215,6 +244,9 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
               <br/><br/>
               Note: This will only remove this specific log entry from the visits record.
             </p>
+            {deleteError && (
+              <p className="mb-4 text-sm text-destructive">{deleteError}</p>
+            )}
             <div className="flex items-center justify-end gap-3">
               <Button
                 variant="outline"

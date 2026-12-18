@@ -138,6 +138,52 @@ app.post("/v1/images", requireDoctor, (req, res) => {
   })
 })
 
+function deleteImageFiles(id) {
+  const metaPath = path.join(IMAGE_DIR, `${id}.json`)
+  if (!fs.existsSync(metaPath)) return false
+  const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"))
+  const filePath = path.join(IMAGE_DIR, meta.filename)
+  if (fs.existsSync(filePath)) fs.unlinkSync(filePath)
+  fs.unlinkSync(metaPath)
+  return true
+}
+
+app.delete("/v1/images/:id", requireDoctor, (req, res) => {
+  if (!safeId(req.params.id)) {
+    res.status(404).json({ error: "Image not found." })
+    return
+  }
+  if (!deleteImageFiles(req.params.id)) {
+    res.status(404).json({ error: "Image not found." })
+    return
+  }
+  res.json({ ok: true })
+})
+
+app.delete("/v1/patients/:patientId/images", requireDoctor, (req, res) => {
+  const patientId = String(req.params.patientId || "")
+  if (!patientId) {
+    res.status(400).json({ error: "Patient id is required." })
+    return
+  }
+
+  let deleted = 0
+  for (const filename of fs.readdirSync(IMAGE_DIR)) {
+    if (!filename.endsWith(".json")) continue
+    const metaPath = path.join(IMAGE_DIR, filename)
+    try {
+      const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"))
+      if (meta.patientId === patientId && meta.id && deleteImageFiles(meta.id)) {
+        deleted += 1
+      }
+    } catch (error) {
+      console.error("Could not inspect stored image metadata:", error.message)
+    }
+  }
+
+  res.json({ ok: true, deleted })
+})
+
 app.get("/v1/images/:id", requireDoctor, (req, res) => {
   if (!safeId(req.params.id)) {
     res.status(404).json({ error: "Image not found." })

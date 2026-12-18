@@ -87,8 +87,25 @@ export function PatientFormDialog({ open, patient, onClose, onSubmit }: PatientF
     setError(null)
     setIsSaving(true)
 
+    const fullName = values.fullName.trim()
+    const job = values.job.trim()
+    const address = values.address.trim()
+    if (!fullName || !job || !address) {
+      setError("Please fill in the patient name, job, and address.")
+      setIsSaving(false)
+      return
+    }
+
     try {
-      await onSubmit(values, patient?.id)
+      await onSubmit(
+        {
+          ...values,
+          fullName,
+          job,
+          address,
+        },
+        patient?.id
+      )
     } catch (err: unknown) {
       console.error("Save patient error:", err)
       setError("Failed to save patient to Firestore. Please try again.")

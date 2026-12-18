@@ -54,22 +54,27 @@ service cloud.firestore {
     }
 
     match /medicalRecords/{recordId} {
-      allow read, create, update, delete: if isDoctor();
+      allow read, create, update: if isDoctor();
+      allow delete: if isClinicStaff();
     }
 
     match /medicalRecords/{recordId}/{subcollection=**} {
-      allow read, create, update, delete: if isDoctor();
+      allow read, create, update: if isDoctor();
+      allow delete: if isClinicStaff();
     }
 
     match /surgeries/{surgeryId} {
-      allow read, create, update, delete: if isDoctor();
+      allow read, create, update: if isDoctor();
+      allow delete: if isClinicStaff();
     }
 
     match /medicalImages/{imageId} {
-      allow read, create, update, delete: if isDoctor();
+      allow read, create, update: if isDoctor();
+      allow delete: if isClinicStaff();
 
       match /chunks/{chunkId} {
-        allow read, create, update, delete: if isDoctor();
+        allow read, create, update: if isDoctor();
+        allow delete: if isClinicStaff();
       }
     }
   }

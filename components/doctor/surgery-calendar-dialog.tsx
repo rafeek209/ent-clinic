@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { subscribeSurgeriesForMonth, scheduleSurgery, type Surgery } from "@/lib/surgeries"
 import { type Patient, formatDate } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
+import { searchByName, searchItems } from "@/lib/search"
 
 type SurgeryCalendarDialogProps = {
   open: boolean
@@ -41,16 +42,34 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [surgeryDesc, setSurgeryDesc] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const [dayQuery, setDayQuery] = useState("")
+  const [calendarError, setCalendarError] = useState<string | null>(null)
+  const [scheduleError, setScheduleError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const monthPrefix = `${currentYear}-${String(currentMonth).padStart(2, "0")}`
+    if (selectedDateStr.startsWith(monthPrefix)) return
+    setSelectedDateStr(todayStr.startsWith(monthPrefix) ? todayStr : `${monthPrefix}-01`)
+  }, [currentYear, currentMonth, selectedDateStr, todayStr])
 
   // Subscribe to Firestore surgeries for the active month
   useEffect(() => {
     if (!open) return
 
     setLoading(true)
-    const unsubscribe = subscribeSurgeriesForMonth(currentYear, currentMonth, (list) => {
-      setSurgeries(list)
-      setLoading(false)
-    })
+    setCalendarError(null)
+    const unsubscribe = subscribeSurgeriesForMonth(
+      currentYear,
+      currentMonth,
+      (list) => {
+        setSurgeries(list)
+        setLoading(false)
+      },
+      () => {
+        setCalendarError("Could not load surgeries from the clinic database.")
+        setLoading(false)
+      }
+    )
 
     return () => unsubscribe()
   }, [open, currentYear, currentMonth])
@@ -73,14 +92,19 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
     return map
   }, [surgeries])
 
-  const daySurgeries = surgeriesByDate[selectedDateStr] || []
+  const daySurgeries = useMemo(
+    () =>
+      searchItems(surgeriesByDate[selectedDateStr] || [], dayQuery, (surgery) => [
+        surgery.patientName,
+        surgery.description,
+      ]),
+    [surgeriesByDate, selectedDateStr, dayQuery]
+  )
 
-  // Filtered patients for dropdown
-  const filteredPatients = useMemo(() => {
-    const q = patientSearch.trim().toLowerCase()
-    if (!q) return patients
-    return patients.filter((p) => p.fullName.toLowerCase().includes(q))
-  }, [patients, patientSearch])
+  const filteredPatients = useMemo(
+    () => searchByName(patients, patientSearch),
+    [patients, patientSearch]
+  )
 
   const selectedPatientObj = patients.find((p) => p.id === selectedPatientId) || null
 
@@ -115,6 +139,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
     if (!selectedPatientId || !selectedPatientObj || !surgeryDesc.trim()) return
 
     setSubmitting(true)
+    setScheduleError(null)
     try {
       await scheduleSurgery(
         selectedPatientObj.id,
@@ -128,6 +153,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
       setPatientSearch("")
     } catch (err) {
       console.error("Error scheduling surgery from calendar:", err)
+      setScheduleError("Could not save this surgery. Please try again.")
     } finally {
       setSubmitting(false)
     }
@@ -286,6 +312,9 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
                 <p className="text-xs text-muted-foreground">
                   {daySurgeries.length} scheduled procedure{daySurgeries.length === 1 ? "" : "s"}
                 </p>
+                {calendarError && (
+                  <p className="mt-1 text-xs text-destructive">{calendarError}</p>
+                )}
               </div>
 
               {!showScheduleForm && (
@@ -357,7 +386,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
                             }}
                             className="w-full flex items-center justify-between rounded-md p-2 text-left text-xs hover:bg-accent transition-colors"
                           >
-                            <span className="font-medium text-foreground">{p.fullName}</span>
+                            <span dir="auto" className="font-medium text-foreground">{p.fullName}</span>
                             {selectedPatientId === p.id && (
                               <Check className="h-3.5 w-3.5 text-primary" />
                             )}
@@ -383,6 +412,10 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
                   />
                 </div>
 
+                {scheduleError && (
+                  <p className="text-xs text-destructive">{scheduleError}</p>
+                )}
+
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <Button
                     type="button"
@@ -407,10 +440,25 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
             ) : (
               /* Surgery List for Selected Day */
               <div className="flex-1 overflow-y-auto space-y-3">
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="search"
+                    placeholder="Search this day's surgeries..."
+                    value={dayQuery}
+                    onChange={(e) => setDayQuery(e.target.value)}
+                    aria-label="Search this day's surgeries"
+                    className="w-full rounded-md border border-input bg-background py-1.5 pl-8 pr-2 text-xs outline-none"
+                  />
+                </div>
                 {daySurgeries.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-10 text-center text-muted-foreground">
                     <Activity className="h-8 w-8 mb-2 opacity-40" />
-                    <p className="text-xs font-medium">No surgeries scheduled for this day</p>
+                    <p className="text-xs font-medium">
+                      {dayQuery.trim()
+                        ? "No matching surgeries for this search"
+                        : "No surgeries scheduled for this day"}
+                    </p>
                   </div>
                 ) : (
                   daySurgeries.map((s) => (
@@ -419,7 +467,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
                       className="rounded-lg border border-border bg-card p-3 shadow-xs space-y-1.5"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-semibold text-sm text-foreground">
+                        <span dir="auto" className="font-semibold text-sm text-foreground">
                           {s.patientName}
                         </span>
                         <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">

@@ -1,10 +1,13 @@
 import {
   Bytes,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
+  query,
   setDoc,
+  where,
 } from "firebase/firestore"
 import { auth, db } from "@/lib/firebase"
 
@@ -208,6 +211,71 @@ async function resolveImageServerUrl(url: string): Promise<string> {
   const objectUrl = URL.createObjectURL(blob)
   resolvedUrlCache.set(url, objectUrl)
   return objectUrl
+}
+
+function imageServerId(url: string): string | null {
+  const match = url.match(/\/v1\/images\/([a-zA-Z0-9_-]+)$/)
+  return match?.[1] || null
+}
+
+async function deleteImageServerPhoto(url: string): Promise<void> {
+  const id = imageServerId(url)
+  const base = imageServerBaseUrl()
+  if (!id || !base) return
+  const token = await currentIdToken()
+  await fetch(`${base}/v1/images/${id}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+async function deleteFirestoreImage(url: string): Promise<void> {
+  if (!isFirestoreImageUrl(url)) return
+  const imageId = firestoreImageId(url)
+  const chunkSnap = await getDocs(collection(db, IMAGES_COLLECTION, imageId, "chunks"))
+  await Promise.all(chunkSnap.docs.map((chunkDoc) => deleteDoc(chunkDoc.ref)))
+  await deleteDoc(doc(db, IMAGES_COLLECTION, imageId))
+}
+
+export async function deleteStoredClinicImage(url: string | null | undefined): Promise<void> {
+  if (!url || isEphemeralImageUrl(url)) return
+  try {
+    if (isImageServerUrl(url)) {
+      await deleteImageServerPhoto(url)
+      return
+    }
+    if (isFirestoreImageUrl(url)) {
+      await deleteFirestoreImage(url)
+    }
+  } catch (error) {
+    console.warn("Could not delete a stored clinic image:", error)
+  }
+}
+
+export async function deleteClinicImagesForPatient(patientId: string): Promise<void> {
+  const base = imageServerBaseUrl()
+  if (base) {
+    try {
+      const token = await currentIdToken()
+      await fetch(`${base}/v1/patients/${encodeURIComponent(patientId)}/images`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    } catch (error) {
+      console.warn("Could not delete patient photos from the image server:", error)
+    }
+  }
+
+  try {
+    const imageSnap = await getDocs(
+      query(collection(db, IMAGES_COLLECTION), where("patientId", "==", patientId))
+    )
+    for (const imageDoc of imageSnap.docs) {
+      await deleteFirestoreImage(`${FIRESTORE_IMAGE_PREFIX}${imageDoc.id}`)
+    }
+  } catch (error) {
+    console.warn("Could not delete patient photos from the clinic database:", error)
+  }
 }
 
 export async function resolveCloudImageUrl(url: string | null | undefined): Promise<string | null> {

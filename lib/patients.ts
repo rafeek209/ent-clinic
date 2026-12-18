@@ -2,14 +2,19 @@ import {
   collection,
   onSnapshot,
   doc,
+  getDoc,
+  getDocs,
   setDoc,
   addDoc,
   deleteDoc,
+  query,
+  where,
   Timestamp,
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 import { localIsoDate } from "@/lib/local-date"
 import { recordPatientVisit } from "@/lib/visits"
+import { deleteClinicImagesForPatient } from "@/lib/cloud-images"
 
 export type Patient = {
   id: string
@@ -124,6 +129,9 @@ export function subscribePatients(
           freeReExam: Boolean(data.freeReExam),
         }
       })
+      list.sort((a, b) =>
+        a.fullName.localeCompare(b.fullName, ["ar", "en"], { sensitivity: "base" })
+      )
       callback(list)
     },
     (err) => {
@@ -159,16 +167,25 @@ export async function savePatientToFirestore(
   }
 
   let savedId = id
+  let previousLastVisit: string | null = null
   if (savedId) {
     const docRef = doc(db, PATIENTS_COLLECTION, savedId)
+    const existing = await getDoc(docRef)
+    if (existing.exists()) {
+      const data = existing.data()
+      previousLastVisit = parseLastVisit(data["last visit"] ?? data.lastVisit)
+    }
     await setDoc(docRef, payload, { merge: true })
   } else {
     const docRef = await addDoc(collection(db, PATIENTS_COLLECTION), payload)
     savedId = docRef.id
   }
 
-  // Record permanent visit entry in subcollection
-  if (values.lastVisit && savedId) {
+  // Record a visit only for a new patient or a changed last-visit date.
+  const shouldRecordVisit =
+    Boolean(values.lastVisit && savedId) &&
+    (!id || previousLastVisit !== values.lastVisit)
+  if (shouldRecordVisit && savedId && values.lastVisit) {
     try {
       await recordPatientVisit(savedId, values.fullName, values.lastVisit)
     } catch (err) {
@@ -179,10 +196,34 @@ export async function savePatientToFirestore(
   return savedId
 }
 
+async function deleteQueryDocs(
+  docsQuery: Parameters<typeof getDocs>[0]
+): Promise<void> {
+  const snapshot = await getDocs(docsQuery)
+  const refs = snapshot.docs.map((docSnap) => docSnap.ref)
+  for (let index = 0; index < refs.length; index += 20) {
+    await Promise.all(refs.slice(index, index + 20).map((ref) => deleteDoc(ref)))
+  }
+}
+
 /**
- * Delete a patient document from Firestore by ID.
+ * Delete a patient and the related visits, record, surgeries, and stored photos.
  */
 export async function deletePatientFromFirestore(id: string): Promise<void> {
-  const docRef = doc(db, PATIENTS_COLLECTION, id)
-  await deleteDoc(docRef)
+  await deleteQueryDocs(query(collection(db, PATIENTS_COLLECTION, id, "visits")))
+
+  try {
+    await deleteDoc(doc(db, "medicalRecords", id))
+  } catch (error) {
+    console.warn("Could not delete the medical record for this patient:", error)
+  }
+
+  try {
+    await deleteQueryDocs(query(collection(db, "surgeries"), where("patientId", "==", id)))
+  } catch (error) {
+    console.warn("Could not delete surgeries for this patient:", error)
+  }
+
+  await deleteClinicImagesForPatient(id)
+  await deleteDoc(doc(db, PATIENTS_COLLECTION, id))
 }

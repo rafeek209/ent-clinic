@@ -1,18 +1,24 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import Image from "next/image"
-import { LogOut, Plus, Search, Loader2 } from "lucide-react"
+import { LogOut, Plus, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PatientTable } from "@/components/patient-table"
 import { PatientFormDialog } from "@/components/patient-form-dialog"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { ClinicBrand } from "@/components/clinic-brand"
+import { PatientSearchFilters } from "@/components/patient-search-filters"
 import {
   type Patient,
   subscribePatients,
   savePatientToFirestore,
   deletePatientFromFirestore,
 } from "@/lib/patients"
+import {
+  searchPatients,
+  type PatientStatusFilter,
+  type SearchField,
+} from "@/lib/search"
 import { useAuth } from "@/lib/auth-context"
 import { LoginForm } from "@/components/login-form"
 import Link from "next/link"
@@ -24,6 +30,8 @@ export function NurseDashboard() {
   const [loadingPatients, setLoadingPatients] = useState(true)
   const [patientsError, setPatientsError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
+  const [searchField, setSearchField] = useState<SearchField>("all")
+  const [statusFilter, setStatusFilter] = useState<PatientStatusFilter>("all")
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingPatient, setEditingPatient] = useState<Patient | null>(null)
 
@@ -48,15 +56,15 @@ export function NurseDashboard() {
     return () => unsubscribe()
   }, [user])
 
-  const filteredPatients = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase()
-    if (!term) return patients
-    return patients.filter(
-      (p) =>
-        p.fullName.toLowerCase().includes(term) ||
-        p.phones.some((ph) => ph.toLowerCase().includes(term)),
-    )
-  }, [patients, searchTerm])
+  const filteredPatients = useMemo(
+    () =>
+      searchPatients(patients, {
+        query: searchTerm,
+        searchField,
+        status: statusFilter,
+      }),
+    [patients, searchTerm, searchField, statusFilter]
+  )
 
   // 2. Early returns AFTER all hooks have been invoked
   if (authLoading) {
@@ -86,10 +94,6 @@ export function NurseDashboard() {
     setDialogOpen(true)
   }
 
-  function handleSearch(term: string) {
-    setSearchTerm(term)
-  }
-
   function openAddDialog() {
     setEditingPatient(null)
     setDialogOpen(true)
@@ -108,33 +112,20 @@ export function NurseDashboard() {
     <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-border bg-card/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           {/* Top-Left: Logo, title, and ThemeToggle */}
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-3">
-              <Image
-                src="/logo.png"
-                alt="ENT Clinic Logo"
-                width={90}
-                height={36}
-                priority
-                className="h-9 w-auto object-contain mix-blend-multiply dark:bg-white/90 dark:p-1 dark:rounded-lg dark:mix-blend-normal"
-                style={{ width: "auto", height: "auto" }}
-              />
-              <div>
-                <h1 className="text-base font-semibold leading-tight text-foreground sm:text-lg">
-                  ENT Clinic
-                </h1>
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground capitalize">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <ClinicBrand
+              subtitle={
+                <div className="min-w-0 text-xs text-muted-foreground">
+                  <p className="truncate font-medium capitalize text-foreground">
                     {role ? `${role} View` : "Nurse View"}
-                  </span>
-                  <span>•</span>
-                  <span className="truncate max-w-[150px] sm:max-w-[250px]">{user.email}</span>
+                  </p>
+                  <p className="hidden truncate sm:block">{user.email}</p>
                 </div>
-              </div>
-            </div>
-            <div className="border-l border-border pl-3 hidden sm:block">
+              }
+            />
+            <div className="hidden border-l border-border pl-3 sm:block">
               <ThemeToggle />
             </div>
           </div>
@@ -161,16 +152,16 @@ export function NurseDashboard() {
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         {/* Toolbar: search + add */}
-        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:max-w-md">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => handleSearch(e.target.value)}
-              placeholder="Search patients by name or phone..."
-              aria-label="Search patients by name or phone"
-              className="w-full rounded-lg border border-input bg-card py-2.5 pl-10 pr-3 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30"
+        <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="w-full lg:max-w-3xl">
+            <PatientSearchFilters
+              query={searchTerm}
+              onQueryChange={setSearchTerm}
+              searchField={searchField}
+              onSearchFieldChange={setSearchField}
+              status={statusFilter}
+              onStatusChange={setStatusFilter}
+              placeholder="Search by name, phone, or similar spelling..."
             />
           </div>
           <Button onClick={openAddDialog} className="shrink-0">
@@ -183,7 +174,7 @@ export function NurseDashboard() {
         <div className="mb-3 flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {filteredPatients.length} patient{filteredPatients.length === 1 ? "" : "s"}
-            {searchTerm ? " found" : ""}
+            {searchTerm || searchField !== "all" || statusFilter !== "all" ? " found" : ""}
           </p>
           <span
             className={`flex items-center gap-1.5 text-xs font-medium ${

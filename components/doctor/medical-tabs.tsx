@@ -75,6 +75,7 @@ export function MedicalTabs({
   const todayStr = localIsoDate()
   const [patientSurgeries, setPatientSurgeries] = useState<Surgery[]>([])
   const [loadingSurgeries, setLoadingSurgeries] = useState(true)
+  const [surgeryError, setSurgeryError] = useState<string | null>(null)
 
   // Form state (both for creation and editing)
   const [editingSurgeryId, setEditingSurgeryId] = useState<string | null>(null)
@@ -93,10 +94,18 @@ export function MedicalTabs({
     if (!record.patientId) return
 
     setLoadingSurgeries(true)
-    const unsubscribe = subscribeSurgeriesForPatient(record.patientId, (list) => {
-      setPatientSurgeries(list)
-      setLoadingSurgeries(false)
-    })
+    setSurgeryError(null)
+    const unsubscribe = subscribeSurgeriesForPatient(
+      record.patientId,
+      (list) => {
+        setPatientSurgeries(list)
+        setLoadingSurgeries(false)
+      },
+      () => {
+        setSurgeryError("Could not load surgeries for this patient.")
+        setLoadingSurgeries(false)
+      }
+    )
 
     return () => unsubscribe()
   }, [record.patientId])
@@ -139,6 +148,7 @@ export function MedicalTabs({
       setTimeout(() => setSurgerySavedMsg(false), 4000)
     } catch (err) {
       console.error("Error saving surgery:", err)
+      setSurgeryError("Could not save this surgery. Please try again.")
     } finally {
       setSavingSurgery(false)
     }
@@ -152,6 +162,7 @@ export function MedicalTabs({
       setDeletingSurgery(null)
     } catch (err) {
       console.error("Error deleting surgery:", err)
+      setSurgeryError("Could not delete this surgery. Please try again.")
     } finally {
       setIsDeleting(false)
     }
@@ -331,6 +342,18 @@ export function MedicalTabs({
                       }
                       className="mt-2 w-full rounded-md border border-input bg-background px-2 py-1.5 text-xs outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
                     />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          ...record,
+                          examinations: record.examinations.filter((x) => x.id !== exam.id),
+                        })
+                      }
+                      className="mt-2 text-xs font-medium text-destructive hover:underline"
+                    >
+                      Remove photo
+                    </button>
                   </div>
                 ))}
               </div>
@@ -355,6 +378,13 @@ export function MedicalTabs({
                 </Button>
               )}
             </div>
+
+            {surgeryError && (
+              <div className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive border border-destructive/20">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{surgeryError}</span>
+              </div>
+            )}
 
             {surgerySavedMsg && (
               <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
@@ -541,6 +571,13 @@ export function MedicalTabs({
             )}
           </div>
         )}
+      </div>
+
+      <div id="prescription-print" className="hidden print:block">
+        <h1 className="text-xl font-semibold">{patientName}</h1>
+        <p className="mt-4 whitespace-pre-wrap font-mono text-sm">
+          {record.newPrescription || "No prescription written."}
+        </p>
       </div>
 
       {/* Save bar for other tabs */}

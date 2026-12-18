@@ -126,3 +126,20 @@
     @apply bg-background text-foreground transition-colors duration-200;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #prescription-print,
+  #prescription-print * {
+    visibility: visible;
+  }
+  #prescription-print {
+    position: absolute;
+    inset: 0;
+    padding: 24px;
+    background: white;
+    color: black;
+  }
+}
