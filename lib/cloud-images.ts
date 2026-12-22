@@ -16,9 +16,12 @@ export const FIRESTORE_IMAGE_PREFIX = "firestore-image:"
 const IMAGES_COLLECTION = "medicalImages"
 const CHUNK_SIZE_BYTES = 900_000
 const MAX_STORED_BYTES = 8 * 1024 * 1024
-const MAX_DIMENSION = 1600
-const JPEG_QUALITY = 0.78
-const SKIP_COMPRESS_BYTES = 280_000
+const MAX_DIMENSION = 1920
+const FALLBACK_DIMENSION = 1600
+const JPEG_QUALITY = 0.85
+const FALLBACK_QUALITY = 0.78
+const TARGET_MAX_BYTES = 900_000
+const HARD_MAX_BYTES = 1_200_000
 const SERVER_HEALTH_TIMEOUT_MS = 3500
 const SERVER_UPLOAD_TIMEOUT_MS = 15000
 const SERVER_DOWNLOAD_TIMEOUT_MS = 12000
@@ -100,7 +103,7 @@ async function imageServerIsReachable(): Promise<boolean> {
 
 async function decodeImage(file: Blob): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void; close: () => void }> {
   if (typeof createImageBitmap === "function") {
-    const bitmap = await createImageBitmap(file)
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" })
     return {
       width: bitmap.width,
       height: bitmap.height,
@@ -129,6 +132,37 @@ async function decodeImage(file: Blob): Promise<{ width: number; height: number;
   }
 }
 
+function canvasToJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (result) => {
+        if (result) resolve(result)
+        else reject(new Error("Could not compress the image for upload."))
+      },
+      "image/jpeg",
+      quality
+    )
+  })
+}
+
+function drawScaledImage(
+  decoded: { width: number; height: number; draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void },
+  maxDimension: number
+): HTMLCanvasElement {
+  const scale = Math.min(1, maxDimension / Math.max(decoded.width, decoded.height, 1))
+  const width = Math.max(1, Math.round(decoded.width * scale))
+  const height = Math.max(1, Math.round(decoded.height * scale))
+  const canvas = document.createElement("canvas")
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext("2d")
+  if (!ctx) throw new Error("Could not compress the image for upload.")
+  ctx.fillStyle = "#ffffff"
+  ctx.fillRect(0, 0, width, height)
+  decoded.draw(ctx, width, height)
+  return canvas
+}
+
 async function compressImageForCloud(file: File): Promise<{ blob: Blob; contentType: string }> {
   if (file.type && !file.type.startsWith("image/")) {
     throw new Error("Only image files can be uploaded.")
@@ -136,48 +170,33 @@ async function compressImageForCloud(file: File): Promise<{ blob: Blob; contentT
 
   try {
     const decoded = await decodeImage(file)
-    const scale = Math.min(1, MAX_DIMENSION / Math.max(decoded.width, decoded.height, 1))
-    const width = Math.max(1, Math.round(decoded.width * scale))
-    const height = Math.max(1, Math.round(decoded.height * scale))
-    const alreadySmallJpeg =
-      file.type === "image/jpeg" &&
-      file.size <= SKIP_COMPRESS_BYTES &&
-      scale === 1
+    try {
+      let canvas = drawScaledImage(decoded, MAX_DIMENSION)
+      let blob = await canvasToJpeg(canvas, JPEG_QUALITY)
 
-    if (alreadySmallJpeg) {
+      if (blob.size > TARGET_MAX_BYTES) {
+        blob = await canvasToJpeg(canvas, FALLBACK_QUALITY)
+      }
+
+      if (blob.size > HARD_MAX_BYTES) {
+        canvas = drawScaledImage(decoded, FALLBACK_DIMENSION)
+        blob = await canvasToJpeg(canvas, FALLBACK_QUALITY)
+      }
+
+      if (
+        file.type === "image/jpeg" &&
+        file.size <= blob.size &&
+        file.size <= TARGET_MAX_BYTES &&
+        Math.max(decoded.width, decoded.height) <= MAX_DIMENSION
+      ) {
+        return { blob: file, contentType: "image/jpeg" }
+      }
+
+      return { blob, contentType: "image/jpeg" }
+    } finally {
       decoded.close()
-      return { blob: file, contentType: file.type }
     }
-
-    const canvas = document.createElement("canvas")
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext("2d")
-    if (!ctx) {
-      decoded.close()
-      throw new Error("Could not compress the image for upload.")
-    }
-
-    decoded.draw(ctx, width, height)
-    decoded.close()
-
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) resolve(result)
-          else reject(new Error("Could not compress the image for upload."))
-        },
-        "image/jpeg",
-        JPEG_QUALITY
-      )
-    })
-
-    return { blob, contentType: "image/jpeg" }
-  } catch (error) {
-    if (file.size <= SKIP_COMPRESS_BYTES && (file.type === "image/jpeg" || file.type === "image/webp" || file.type === "image/png")) {
-      console.warn("Image compression failed, uploading the original small file:", error)
-      return { blob: file, contentType: file.type || "image/jpeg" }
-    }
+  } catch {
     throw new Error("Could not prepare this photo for upload. Use a JPEG or PNG image.")
   }
 }

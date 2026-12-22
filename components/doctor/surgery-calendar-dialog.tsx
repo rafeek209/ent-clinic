@@ -18,6 +18,7 @@ import { subscribeSurgeriesForMonth, scheduleSurgery, type Surgery } from "@/lib
 import { type Patient, formatDate } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import { searchByName, searchItems } from "@/lib/search"
+import { ScreenPanel } from "@/components/screen-panel"
 
 type SurgeryCalendarDialogProps = {
   open: boolean
@@ -160,19 +161,8 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="calendar-dialog-title"
-    >
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-foreground/40 backdrop-blur-sm" onClick={onClose} />
-
-      {/* Main Container */}
-      <div className="relative z-10 flex w-full max-w-5xl flex-col rounded-xl border border-border bg-card shadow-2xl max-h-[90vh] overflow-hidden">
-        {/* Header */}
-        <header className="flex items-center justify-between border-b border-border px-6 py-4">
+    <ScreenPanel labelledBy="calendar-dialog-title" onClose={onClose} maxWidthClass="md:max-w-5xl">
+        <header className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-6 sm:py-4">
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <CalendarIcon className="h-5 w-5" />
@@ -181,9 +171,6 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
               <h2 id="calendar-dialog-title" className="text-lg font-semibold text-foreground">
                 Surgery Calendar
               </h2>
-              <p className="text-xs text-muted-foreground">
-                View &amp; schedule surgeries across all patients
-              </p>
             </div>
           </div>
           <button
@@ -199,11 +186,11 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
         {/* Calendar Body */}
         <div className="flex flex-1 flex-col lg:flex-row min-h-0 overflow-y-auto">
           {/* Left Grid: Month View */}
-          <div className="flex flex-1 flex-col border-r border-border p-6 min-w-0">
+          <div className="flex flex-1 flex-col border-border p-3 min-w-0 sm:p-6 lg:border-r">
             {/* Month Navigator */}
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
-                <h3 className="text-xl font-bold text-foreground">
+                <h3 className="text-lg font-bold text-foreground sm:text-xl">
                   {monthName} {currentYear}
                 </h3>
                 {loading && <Loader2 className="h-4 w-4 animate-spin text-primary ml-1" />}
@@ -234,7 +221,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
             </div>
 
             {/* Weekday Labels */}
-            <div className="grid grid-cols-7 gap-1 text-center text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+            <div className="mb-2 grid grid-cols-7 gap-1 text-center text-[10px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-xs">
               <span>Sun</span>
               <span>Mon</span>
               <span>Tue</span>
@@ -248,7 +235,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
             <div className="grid grid-cols-7 gap-1 flex-1">
               {/* Empty padding cells */}
               {Array.from({ length: firstDayOfWeek }).map((_, i) => (
-                <div key={`empty-${i}`} className="min-h-16 rounded-lg bg-muted/20 border border-transparent" />
+                <div key={`empty-${i}`} className="min-h-11 rounded-lg border border-transparent bg-muted/20 sm:min-h-16" />
               ))}
 
               {/* Month Days */}
@@ -270,7 +257,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
                       setSelectedDateStr(dateKey)
                       setShowScheduleForm(false)
                     }}
-                    className={`flex flex-col items-start justify-between min-h-16 p-2 rounded-lg border transition-all text-left ${
+                    className={`flex min-h-11 flex-col items-start justify-between rounded-lg border p-1 text-left transition-all sm:min-h-16 sm:p-2 ${
                       isSelected
                         ? "border-primary bg-primary/10 ring-2 ring-primary/20"
                         : isToday
@@ -290,7 +277,8 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
 
                     {list.length > 0 && (
                       <div className="mt-1 w-full">
-                        <span className="inline-flex items-center gap-1 rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary truncate max-w-full">
+                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary sm:hidden" />
+                        <span className="hidden max-w-full truncate rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary sm:inline-flex sm:items-center sm:gap-1">
                           <Activity className="h-2.5 w-2.5 shrink-0" />
                           {list.length} Surgery{list.length > 1 ? "ies" : ""}
                         </span>
@@ -303,7 +291,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
           </div>
 
           {/* Right Sidebar: Selected Day Details & Scheduling */}
-          <div className="w-full lg:w-80 flex flex-col bg-card p-6 border-t lg:border-t-0 border-border">
+          <div className="flex w-full flex-col border-t border-border bg-card p-4 sm:p-6 lg:w-80 lg:border-t-0">
             <div className="flex items-center justify-between border-b border-border pb-4 mb-4">
               <div>
                 <h4 className="text-sm font-semibold text-foreground">
@@ -486,12 +474,11 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
         </div>
 
         {/* Footer */}
-        <footer className="border-t border-border px-6 py-3 flex justify-end">
-          <Button variant="outline" onClick={onClose}>
+        <footer className="flex justify-end border-t border-border px-4 py-3 sm:px-6">
+          <Button variant="outline" onClick={onClose} className="w-full sm:w-auto">
             Close
           </Button>
         </footer>
-      </div>
-    </div>
+    </ScreenPanel>
   )
 }

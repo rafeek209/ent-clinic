@@ -4,6 +4,7 @@ import { useState } from "react"
 import { Pencil, Trash2, UserRound, AlertTriangle, Calendar, Phone, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { formatDate, type Patient } from "@/lib/patients"
+import { ScreenPanel } from "@/components/screen-panel"
 
 type PatientTableProps = {
   patients: Patient[]
@@ -38,9 +39,6 @@ export function PatientTable({ patients, onEdit, onDelete }: PatientTableProps) 
           <UserRound className="size-6 text-muted-foreground" />
         </div>
         <p className="text-sm font-medium text-foreground">No patients found</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Try a different search, or add a new patient.
-        </p>
       </div>
     )
   }
@@ -196,42 +194,39 @@ export function PatientTable({ patients, onEdit, onDelete }: PatientTableProps) 
 
       {/* Confirmation Dialog */}
       {deleteTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
+        <ScreenPanel
+          labelledBy="delete-patient-title"
+          onClose={() => setDeleteTarget(null)}
+          closeDisabled={isDeleting}
+          maxWidthClass="md:max-w-md"
         >
-          <div
-            className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
-            onClick={() => setDeleteTarget(null)}
-          />
-          <div className="relative z-10 w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-xl">
-            <div className="flex items-center gap-3 text-destructive mb-3">
+          <div className="flex flex-1 flex-col justify-center p-6">
+            <div className="mb-3 flex items-center gap-3 text-destructive">
               <div className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
                 <AlertTriangle className="size-5" />
               </div>
-              <h3 className="text-lg font-semibold text-foreground">Confirm Deletion</h3>
+              <h3 id="delete-patient-title" className="text-lg font-semibold text-foreground">Confirm Deletion</h3>
             </div>
-            <p className="text-sm text-muted-foreground mb-6">
+            <p className="mb-6 text-sm text-muted-foreground">
               Are you sure you want to delete patient <strong className="text-foreground">{deleteTarget.fullName}</strong>? This action cannot be undone and will permanently remove the patient, visits, medical record, surgeries, and stored photos.
             </p>
             {deleteError && (
               <p className="mb-4 text-sm text-destructive">{deleteError}</p>
             )}
-            <div className="flex items-center justify-end gap-3">
-              <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={isDeleting}>
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
+              <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={isDeleting} className="w-full sm:w-auto">
                 Cancel
               </Button>
               <Button
                 onClick={confirmDelete}
                 disabled={isDeleting}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                className="w-full bg-destructive text-destructive-foreground hover:bg-destructive/90 sm:w-auto"
               >
                 {isDeleting ? "Deleting..." : "Confirm Delete"}
               </Button>
             </div>
           </div>
-        </div>
+        </ScreenPanel>
       )}
     </>
   )

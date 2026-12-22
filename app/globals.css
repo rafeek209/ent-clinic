@@ -124,6 +124,19 @@
   }
   html, body {
     @apply bg-background text-foreground transition-colors duration-200;
+    overflow-x: hidden;
+  }
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+  @media (min-width: 640px) {
+    input,
+    select,
+    textarea {
+      font-size: 0.875rem;
+    }
   }
 }
 

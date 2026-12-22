@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { emptyPatient, type Patient } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import { normalizeInvestigationSummary } from "@/lib/investigation-summaries"
+import { ScreenPanel } from "@/components/screen-panel"
 
 type PatientFormDialogProps = {
   open: boolean
@@ -126,24 +127,8 @@ export function PatientFormDialog({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="patient-form-title"
-    >
-      {/* Backdrop */}
-      <button
-        type="button"
-        aria-label="Close dialog"
-        disabled={isSaving}
-        onClick={onClose}
-        className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
-      />
-
-      {/* Panel */}
-      <div className="relative z-10 w-full max-w-lg rounded-xl border border-border bg-card shadow-xl max-h-[90vh] flex flex-col">
-        <header className="flex items-center justify-between border-b border-border px-6 py-4">
+    <ScreenPanel labelledBy="patient-form-title" onClose={onClose} closeDisabled={isSaving}>
+        <header className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-6 sm:py-4">
           <h2 id="patient-form-title" className="text-lg font-semibold text-card-foreground text-balance">
             {isEditing ? "Edit Patient Details" : "Add New Patient"}
           </h2>
@@ -158,7 +143,7 @@ export function PatientFormDialog({
           </button>
         </header>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5 overflow-y-auto space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           {error && (
             <div className="flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive border border-destructive/20">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -256,9 +241,6 @@ export function PatientFormDialog({
                   <option key={summary} value={summary} />
                 ))}
               </datalist>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Optional. Choose a previous summary or type a new one or two word label.
-              </p>
             </div>
 
             {/* Last Visit Date */}
@@ -336,11 +318,11 @@ export function PatientFormDialog({
             </div>
           </div>
 
-          <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-border">
-            <Button type="button" variant="outline" onClick={onClose} disabled={isSaving}>
+          <div className="mt-6 flex flex-col-reverse gap-3 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-end">
+            <Button type="button" variant="outline" onClick={onClose} disabled={isSaving} className="w-full sm:w-auto">
               Cancel
             </Button>
-            <Button type="submit" disabled={isSaving}>
+            <Button type="submit" disabled={isSaving} className="w-full sm:w-auto">
               {isSaving ? (
                 <>
                   <Loader2 className="mr-2 size-4 animate-spin" />
@@ -354,7 +336,6 @@ export function PatientFormDialog({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </ScreenPanel>
   )
 }

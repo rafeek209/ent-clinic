@@ -1,10 +1,9 @@
 "use client"
 
-import type React from "react"
-import { useRef } from "react"
-import { ImageIcon, Upload, Loader2, Trash2 } from "lucide-react"
+import { ImageIcon, Loader2, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { CloudImage } from "@/components/doctor/cloud-image"
+import { PhotoSourceButtons } from "@/components/doctor/photo-source-buttons"
 
 type ImageUploadProps = {
   label: string
@@ -32,14 +31,7 @@ export function ImageUpload({
   uploading = false,
   removing = false,
 }: ImageUploadProps) {
-  const inputRef = useRef<HTMLInputElement>(null)
   const busy = uploading || removing
-
-  function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (file) onUpload(file)
-    e.target.value = ""
-  }
 
   return (
     <div className={className}>
@@ -66,26 +58,16 @@ export function ImageUpload({
         )}
       </div>
 
-      <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={handleChange} />
-      <Button
-        type="button"
-        variant="outline"
+      <PhotoSourceButtons
+        onFiles={(files) => {
+          const file = files[0]
+          if (file) onUpload(file)
+        }}
+        uploadLabel={label}
         disabled={busy}
-        className="mt-3 w-full bg-transparent"
-        onClick={() => inputRef.current?.click()}
-      >
-        {uploading ? (
-          <>
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            Uploading...
-          </>
-        ) : (
-          <>
-            <Upload className="mr-2 h-4 w-4" aria-hidden="true" />
-            {label}
-          </>
-        )}
-      </Button>
+        uploading={uploading}
+        multiple={false}
+      />
       {imageUrl && onRemove ? (
         <Button
           type="button"

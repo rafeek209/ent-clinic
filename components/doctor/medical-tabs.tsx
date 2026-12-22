@@ -20,6 +20,8 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { MultiImageUpload } from "@/components/doctor/multi-image-upload"
+import { PhotoSourceButtons } from "@/components/doctor/photo-source-buttons"
+import { ScreenPanel } from "@/components/screen-panel"
 import { CloudImage } from "@/components/doctor/cloud-image"
 import type { ImageGalleryField, MedicalRecord } from "@/lib/medical-records"
 import {
@@ -190,7 +192,7 @@ export function MedicalTabs({
       )}
 
       {/* Tab triggers */}
-      <div className="flex flex-wrap gap-1 border-b border-border" role="tablist" aria-label="Medical record sections">
+      <div className="-mx-1 flex gap-1 overflow-x-auto border-b border-border px-1" role="tablist" aria-label="Medical record sections">
         {TABS.map((tab) => {
           const Icon = tab.icon
           const isActive = active === tab.key
@@ -200,7 +202,7 @@ export function MedicalTabs({
               role="tab"
               aria-selected={isActive}
               onClick={() => setActive(tab.key)}
-              className={`flex items-center gap-2 rounded-t-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+              className={`flex shrink-0 items-center gap-2 rounded-t-lg px-3 py-2.5 text-sm font-medium transition-colors sm:px-4 ${
                 isActive
                   ? "border-b-2 border-primary bg-primary/5 text-primary"
                   : "border-b-2 border-transparent text-muted-foreground hover:text-foreground"
@@ -314,9 +316,13 @@ export function MedicalTabs({
                 className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm leading-relaxed outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
               />
             </div>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="mb-4">
               <p className="text-sm text-muted-foreground">Examination photo gallery</p>
-              <ExamUploadButton onUpload={onUploadExamPhoto} uploading={uploadingField === "examinations"} />
+              <PhotoSourceButtons
+                onFiles={onUploadExamPhoto}
+                uploadLabel="Upload Examination Photos"
+                uploading={uploadingField === "examinations"}
+              />
             </div>
             {record.examinations.length === 0 ? (
               <div className="flex h-40 items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/40 text-sm text-muted-foreground">
@@ -372,9 +378,6 @@ export function MedicalTabs({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-5">
               <div>
                 <h3 className="text-base font-semibold text-foreground">Scheduled Surgeries for {patientName}</h3>
-                <p className="text-xs text-muted-foreground">
-                  All surgery records propagate in real-time to the Doctor Month Calendar
-                </p>
               </div>
               {!showForm && (
                 <Button onClick={handleStartNewSurgery} size="sm">
@@ -488,7 +491,6 @@ export function MedicalTabs({
                 <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card py-10 text-center text-muted-foreground">
                   <Activity className="h-8 w-8 mb-2 opacity-40" />
                   <p className="text-sm font-medium text-foreground">No surgeries recorded for this patient</p>
-                  <p className="text-xs text-muted-foreground mt-1">Click "Schedule Surgery" above to add one.</p>
                 </div>
               ) : (
                 patientSurgeries.map((s) => (
@@ -535,44 +537,42 @@ export function MedicalTabs({
 
             {/* Deletion Confirmation Modal */}
             {deletingSurgery && (
-              <div
-                className="fixed inset-0 z-50 flex items-center justify-center p-4"
-                role="dialog"
-                aria-modal="true"
+              <ScreenPanel
+                labelledBy="delete-surgery-title"
+                onClose={() => setDeletingSurgery(null)}
+                closeDisabled={isDeleting}
+                maxWidthClass="md:max-w-md"
               >
-                <div
-                  className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
-                  onClick={() => setDeletingSurgery(null)}
-                />
-                <div className="relative z-10 w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-xl">
-                  <div className="flex items-center gap-3 text-destructive mb-3">
+                <div className="flex flex-1 flex-col justify-center p-6">
+                  <div className="mb-3 flex items-center gap-3 text-destructive">
                     <div className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
                       <AlertTriangle className="size-5" />
                     </div>
-                    <h3 className="text-lg font-semibold text-foreground">Confirm Deletion</h3>
+                    <h3 id="delete-surgery-title" className="text-lg font-semibold text-foreground">Confirm Deletion</h3>
                   </div>
-                  <p className="text-sm text-muted-foreground mb-6">
+                  <p className="mb-6 text-sm text-muted-foreground">
                     Are you sure you want to delete this surgery scheduled for <strong className="text-foreground">{formatDate(deletingSurgery.dateStr)}</strong>? This cannot be undone.
                   </p>
-                  <div className="flex items-center justify-end gap-3">
+                  <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
                     <Button
                       variant="outline"
                       onClick={() => setDeletingSurgery(null)}
                       disabled={isDeleting}
+                      className="w-full sm:w-auto"
                     >
                       Cancel
                     </Button>
                     <Button
                       onClick={handleConfirmDelete}
                       disabled={isDeleting}
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                      className="w-full bg-destructive text-destructive-foreground hover:bg-destructive/90 sm:w-auto"
                     >
-                      {isDeleting ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+                      {isDeleting ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
                       Confirm Delete
                     </Button>
                   </div>
                 </div>
-              </div>
+              </ScreenPanel>
             )}
           </div>
         )}
@@ -588,7 +588,7 @@ export function MedicalTabs({
       {/* Save bar for other tabs */}
       {active !== "surgery" && (
         <div className="flex justify-end border-t border-border pt-4">
-          <Button type="button" disabled={isSaving} onClick={() => onSave(record)}>
+          <Button type="button" disabled={isSaving} onClick={() => onSave(record)} className="w-full sm:w-auto">
             {isSaving ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -607,23 +607,3 @@ export function MedicalTabs({
   )
 }
 
-function ExamUploadButton({ onUpload, uploading }: { onUpload: (files: File[]) => void; uploading?: boolean }) {
-  return (
-    <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input bg-transparent px-3 py-2 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground">
-      {uploading ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
-      {uploading ? "Uploading Photos..." : "Upload Examination Photos"}
-      <input
-        type="file"
-        accept="image/*"
-        multiple
-        disabled={uploading}
-        className="hidden"
-        onChange={(e) => {
-          const files = Array.from(e.target.files || [])
-          if (files.length > 0) onUpload(files)
-          e.target.value = ""
-        }}
-      />
-    </label>
-  )
-}

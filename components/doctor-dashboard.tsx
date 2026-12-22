@@ -480,12 +480,11 @@ export function DoctorDashboard() {
   return (
     <div className="flex h-dvh flex-col bg-background">
       {/* Header */}
-      <header className="flex flex-col gap-3 border-b border-border bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        {/* Top-Left: Logo, title, and ThemeToggle */}
-        <div className="flex items-center gap-3 sm:gap-4">
+      <header className="flex items-center justify-between gap-2 border-b border-border bg-card px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-6 sm:py-3">
+        <div className="flex min-w-0 items-center gap-3 sm:gap-4">
           <ClinicBrand
             subtitle={
-              <p className="truncate text-xs text-muted-foreground">Doctor View • {user.email}</p>
+              <p className="hidden truncate text-xs text-muted-foreground sm:block">Doctor View • {user.email}</p>
             }
           />
           <div className="hidden border-l border-border pl-3 sm:block">
@@ -493,8 +492,7 @@ export function DoctorDashboard() {
           </div>
         </div>
 
-        {/* Top-Right: Doctor Controls (Logs, Calendar, Logout) */}
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
           <div className="sm:hidden">
             <ThemeToggle />
           </div>
@@ -502,25 +500,27 @@ export function DoctorDashboard() {
             variant="outline"
             size="sm"
             onClick={() => setLogsDialogOpen(true)}
-            className="font-medium bg-transparent"
+            className="bg-transparent px-2 font-medium sm:px-3"
+            aria-label="Logs"
           >
-            <FileText className="mr-2 h-4 w-4" />
-            Logs
+            <FileText className="h-4 w-4 sm:mr-2" />
+            <span className="hidden sm:inline">Logs</span>
           </Button>
 
           <Button
             variant="default"
             size="sm"
             onClick={() => setCalendarDialogOpen(true)}
-            className="font-medium shadow-xs"
+            className="px-2 font-medium shadow-xs sm:px-3"
+            aria-label="Calendar"
           >
-            <CalendarIcon className="mr-2 h-4 w-4" />
-            Calendar
+            <CalendarIcon className="h-4 w-4 sm:mr-2" />
+            <span className="hidden sm:inline">Calendar</span>
           </Button>
 
-          <Button variant="outline" size="sm" onClick={handleLogout} className="bg-transparent">
-            <LogOut className="mr-2 h-4 w-4" aria-hidden="true" />
-            Logout
+          <Button variant="outline" size="sm" onClick={handleLogout} className="bg-transparent px-2 sm:px-3" aria-label="Logout">
+            <LogOut className="h-4 w-4 sm:mr-2" aria-hidden="true" />
+            <span className="hidden sm:inline">Logout</span>
           </Button>
         </div>
       </header>
@@ -625,7 +625,7 @@ export function DoctorDashboard() {
               <p className="max-w-sm text-sm text-muted-foreground">{recordError}</p>
             </div>
           ) : selectedPatient && activeRecord ? (
-            <div className="mx-auto w-full max-w-4xl p-4 sm:p-6">
+            <div className="mx-auto w-full max-w-4xl p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">
               {/* Mobile-only back button */}
               <button
                 onClick={() => {
@@ -645,8 +645,8 @@ export function DoctorDashboard() {
               <div className="mb-6 rounded-xl border border-border bg-card p-4 space-y-4 sm:p-5">
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                   <div className="flex min-w-0 items-start gap-4">
-                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-primary shrink-0">
-                      <UserRound className="h-7 w-7" aria-hidden="true" />
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary sm:h-14 sm:w-14">
+                      <UserRound className="h-5 w-5 sm:h-7 sm:w-7" aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
                       <h2 dir="auto" className="flex flex-wrap items-center gap-2 text-xl font-semibold text-foreground break-words">
@@ -671,8 +671,8 @@ export function DoctorDashboard() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:items-end">
-                    <Button variant="outline" onClick={() => setEditDialogOpen(true)} className="bg-transparent">
+                  <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:items-end">
+                    <Button variant="outline" onClick={() => setEditDialogOpen(true)} className="w-full bg-transparent sm:w-auto">
                       <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
                       Edit Details
                     </Button>
@@ -725,9 +725,6 @@ export function DoctorDashboard() {
             <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
               <ClinicBrand size="empty" />
               <h2 className="text-lg font-medium text-foreground">Select a patient</h2>
-              <p className="max-w-sm text-sm text-muted-foreground">
-                Choose a patient from the list on the left to view and edit their medical dashboard.
-              </p>
             </div>
           )}
         </main>

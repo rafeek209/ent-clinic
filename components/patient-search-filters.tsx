@@ -16,7 +16,7 @@ type PatientSearchFiltersProps = {
 }
 
 const selectClass =
-  "w-full rounded-lg border border-input bg-background px-2.5 py-2 text-xs text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
+  "w-full rounded-lg border border-input bg-background px-2.5 py-2.5 text-base text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/30 sm:text-xs"
 
 export function PatientSearchFilters({
   query,
@@ -42,7 +42,7 @@ export function PatientSearchFilters({
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={placeholder}
           aria-label="Search patients"
-          className="w-full rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
+          className="w-full rounded-lg border border-input bg-background py-2.5 pl-9 pr-3 text-base outline-none focus:border-ring focus:ring-2 focus:ring-ring/30 sm:text-sm"
         />
       </div>
 

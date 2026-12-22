@@ -130,8 +130,8 @@ export function NurseDashboard() {
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-border bg-card/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-border bg-card pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-3 py-2 sm:px-6 sm:py-3">
           {/* Top-Left: Logo, title, and ThemeToggle */}
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <ClinicBrand
@@ -169,7 +169,7 @@ export function NurseDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-6xl px-3 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
         {/* Toolbar: search + add */}
         <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="w-full lg:max-w-3xl">
@@ -184,7 +184,7 @@ export function NurseDashboard() {
               placeholder="Search by name or phone number..."
             />
           </div>
-          <Button onClick={openAddDialog} className="shrink-0">
+          <Button onClick={openAddDialog} className="w-full shrink-0 sm:w-auto">
             <Plus className="size-4" />
             Add New Patient
           </Button>

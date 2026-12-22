@@ -7,6 +7,7 @@ import { fetchVisitsForDate, deletePatientVisit, type PatientVisit } from "@/lib
 import { formatDate } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import { searchByName } from "@/lib/search"
+import { ScreenPanel } from "@/components/screen-panel"
 
 type DailyLogsDialogProps = {
   open: boolean
@@ -69,21 +70,8 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="logs-dialog-title"
-    >
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
-        onClick={onClose}
-      />
-
-      {/* Panel */}
-      <div className="relative z-10 w-full max-w-2xl rounded-xl border border-border bg-card shadow-2xl flex flex-col max-h-[85vh]">
-        <header className="flex items-center justify-between border-b border-border px-6 py-4">
+    <ScreenPanel labelledBy="logs-dialog-title" onClose={onClose} maxWidthClass="md:max-w-2xl">
+        <header className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-6 sm:py-4">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <FileText className="h-5 w-5" />
@@ -92,9 +80,6 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
               <h2 id="logs-dialog-title" className="text-lg font-semibold text-foreground">
                 Daily Patient Visit Logs
               </h2>
-              <p className="text-xs text-muted-foreground">
-                Querying subcollections across all patients for the selected date
-              </p>
             </div>
           </div>
           <button
@@ -108,7 +93,7 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
         </header>
 
         {/* Controls & Summary */}
-        <div className="border-b border-border bg-muted/40 p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-col gap-3 border-b border-border bg-muted/40 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             <Calendar className="h-4 w-4 text-muted-foreground" />
             <label htmlFor="log-date-picker" className="text-sm font-medium text-foreground">
@@ -146,7 +131,7 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
         </div>
 
         {/* Logged Visits List */}
-        <div className="p-6 overflow-y-auto flex-1">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           {loading ? (
             <div className="flex h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin text-primary" />
@@ -162,14 +147,10 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
                 <Calendar className="h-6 w-6" />
               </div>
               <p className="text-sm font-medium text-foreground">No visits recorded for {formatDate(selectedDate)}</p>
-              <p className="text-xs text-muted-foreground mt-1 max-w-sm">
-                Try picking another date or updating patient last visit dates.
-              </p>
             </div>
           ) : filteredVisits.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <p className="text-sm font-medium text-foreground">No matching visit logs</p>
-              <p className="text-xs text-muted-foreground mt-1">Try a similar name or clear the search.</p>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -180,7 +161,7 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
               {filteredVisits.map((visit) => (
                 <div
                   key={visit.id}
-                  className="flex items-center justify-between rounded-lg border border-border bg-card p-3 shadow-xs hover:border-primary/40 transition-colors"
+                  className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 shadow-xs hover:border-primary/40 transition-colors sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex items-center gap-3">
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
@@ -214,59 +195,56 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
           )}
         </div>
 
-        <footer className="border-t border-border px-6 py-3 flex justify-end">
-          <Button variant="outline" onClick={onClose}>
+        <footer className="flex justify-end border-t border-border px-4 py-3 sm:px-6">
+          <Button variant="outline" onClick={onClose} className="w-full sm:w-auto">
             Close
           </Button>
         </footer>
-      </div>
 
-      {/* Deletion Confirmation Modal */}
       {deletingVisit && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
+        <ScreenPanel
+          labelledBy="delete-visit-title"
+          onClose={() => setDeletingVisit(null)}
+          closeDisabled={isDeleting}
+          maxWidthClass="md:max-w-md"
+          zClass="z-[60]"
         >
-          <div
-            className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
-            onClick={() => setDeletingVisit(null)}
-          />
-          <div className="relative z-10 w-full max-w-md rounded-xl border border-border bg-card p-6 shadow-xl">
-            <div className="flex items-center gap-3 text-destructive mb-3">
+          <div className="flex flex-1 flex-col justify-center p-6">
+            <div className="mb-3 flex items-center gap-3 text-destructive">
               <div className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
                 <AlertTriangle className="size-5" />
               </div>
-              <h3 className="text-lg font-semibold text-foreground">Confirm Deletion</h3>
+              <h3 id="delete-visit-title" className="text-lg font-semibold text-foreground">Confirm Deletion</h3>
             </div>
-            <p className="text-sm text-muted-foreground mb-6">
-              Delete this visit log entry? This cannot be undone. 
-              <br/><br/>
+            <p className="mb-6 text-sm text-muted-foreground">
+              Delete this visit log entry? This cannot be undone.
+              <br /><br />
               Note: This will only remove this specific log entry from the visits record.
             </p>
             {deleteError && (
               <p className="mb-4 text-sm text-destructive">{deleteError}</p>
             )}
-            <div className="flex items-center justify-end gap-3">
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
               <Button
                 variant="outline"
                 onClick={() => setDeletingVisit(null)}
                 disabled={isDeleting}
+                className="w-full sm:w-auto"
               >
                 Cancel
               </Button>
               <Button
                 onClick={handleConfirmDelete}
                 disabled={isDeleting}
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                className="w-full bg-destructive text-destructive-foreground hover:bg-destructive/90 sm:w-auto"
               >
-                {isDeleting ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
+                {isDeleting ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
                 Confirm Delete
               </Button>
             </div>
           </div>
-        </div>
+        </ScreenPanel>
       )}
-    </div>
+    </ScreenPanel>
   )
 }

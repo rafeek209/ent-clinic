@@ -9,7 +9,7 @@ type ClinicBrandProps = {
 }
 
 const SIZE_CLASS = {
-  header: "h-14",
+  header: "h-10 sm:h-14",
   login: "h-24",
   empty: "h-16",
 } as const
