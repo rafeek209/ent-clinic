@@ -1,0 +1,6 @@
+[Unit]
+Description=Protect the clinic image VM from memory exhaustion
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/clinic-images-memory.sh

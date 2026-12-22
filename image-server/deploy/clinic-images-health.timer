@@ -1,0 +1,12 @@
+[Unit]
+Description=Check clinic image server health every 30 seconds
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=30s
+AccuracySec=5s
+Persistent=true
+Unit=clinic-images-health.service
+
+[Install]
+WantedBy=timers.target

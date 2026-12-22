@@ -2,6 +2,7 @@
 Description=Clinic image server
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -9,9 +10,15 @@ User=clinic
 Group=clinic
 WorkingDirectory=/opt/clinic-images
 EnvironmentFile=/opt/clinic-images/.env
+Environment=NODE_OPTIONS=--max-old-space-size=128
 ExecStart=/usr/local/bin/node /opt/clinic-images/server.js
-Restart=on-failure
+Restart=always
 RestartSec=3
+TimeoutStopSec=15
+MemoryHigh=180M
+MemoryMax=220M
+TasksMax=64
+OOMPolicy=stop
 
 [Install]
 WantedBy=multi-user.target

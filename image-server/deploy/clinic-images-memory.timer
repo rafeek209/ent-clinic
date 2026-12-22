@@ -1,0 +1,12 @@
+[Unit]
+Description=Check clinic image VM memory every 20 seconds
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=20s
+AccuracySec=5s
+Persistent=true
+Unit=clinic-images-memory.service
+
+[Install]
+WantedBy=timers.target

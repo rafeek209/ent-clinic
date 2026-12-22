@@ -4,23 +4,13 @@ import { AuthProvider } from '@/lib/auth-context'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'ENT Clinic System',
+  title: 'ENT Clinic',
   description: 'ENT Clinic dashboard for managing patient records and consultations',
-  generator: 'v0.app',
+  applicationName: 'ENT Clinic',
   icons: {
     icon: [
-      {
-        url: '/icon-light-32x32.png',
-        media: '(prefers-color-scheme: light)',
-      },
-      {
-        url: '/icon-dark-32x32.png',
-        media: '(prefers-color-scheme: dark)',
-      },
-      {
-        url: '/icon.svg',
-        type: 'image/svg+xml',
-      },
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/icon.png', type: 'image/png', sizes: '512x512' },
     ],
     apple: '/apple-icon.png',
   },

@@ -1,0 +1,7 @@
+[Unit]
+Description=Restart clinic image services if health checks fail
+After=clinic-images.service caddy.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/clinic-images-health.sh
