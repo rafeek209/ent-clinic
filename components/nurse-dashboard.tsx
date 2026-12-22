@@ -17,8 +17,11 @@ import {
 import {
   searchPatients,
   type PatientStatusFilter,
-  type SearchField,
 } from "@/lib/search"
+import {
+  subscribeInvestigationSummaries,
+  uniqueInvestigationSummaries,
+} from "@/lib/investigation-summaries"
 import { useAuth } from "@/lib/auth-context"
 import { LoginForm } from "@/components/login-form"
 import Link from "next/link"
@@ -30,8 +33,9 @@ export function NurseDashboard() {
   const [loadingPatients, setLoadingPatients] = useState(true)
   const [patientsError, setPatientsError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
-  const [searchField, setSearchField] = useState<SearchField>("all")
   const [statusFilter, setStatusFilter] = useState<PatientStatusFilter>("all")
+  const [investigationFilter, setInvestigationFilter] = useState("all")
+  const [savedSummaries, setSavedSummaries] = useState<string[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingPatient, setEditingPatient] = useState<Patient | null>(null)
 
@@ -56,14 +60,29 @@ export function NurseDashboard() {
     return () => unsubscribe()
   }, [user])
 
+  useEffect(() => {
+    if (!user) return
+    const unsubscribe = subscribeInvestigationSummaries(setSavedSummaries)
+    return () => unsubscribe()
+  }, [user])
+
+  const investigationSummaries = useMemo(
+    () =>
+      uniqueInvestigationSummaries([
+        ...savedSummaries,
+        ...patients.map((patient) => patient.investigationSummary),
+      ]),
+    [savedSummaries, patients]
+  )
+
   const filteredPatients = useMemo(
     () =>
       searchPatients(patients, {
         query: searchTerm,
-        searchField,
         status: statusFilter,
+        investigationSummary: investigationFilter,
       }),
-    [patients, searchTerm, searchField, statusFilter]
+    [patients, searchTerm, statusFilter, investigationFilter]
   )
 
   // 2. Early returns AFTER all hooks have been invoked
@@ -157,11 +176,12 @@ export function NurseDashboard() {
             <PatientSearchFilters
               query={searchTerm}
               onQueryChange={setSearchTerm}
-              searchField={searchField}
-              onSearchFieldChange={setSearchField}
               status={statusFilter}
               onStatusChange={setStatusFilter}
-              placeholder="Search by name, phone, or similar spelling..."
+              investigationSummary={investigationFilter}
+              onInvestigationSummaryChange={setInvestigationFilter}
+              investigationSummaries={investigationSummaries}
+              placeholder="Search by name or phone number..."
             />
           </div>
           <Button onClick={openAddDialog} className="shrink-0">
@@ -174,7 +194,7 @@ export function NurseDashboard() {
         <div className="mb-3 flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {filteredPatients.length} patient{filteredPatients.length === 1 ? "" : "s"}
-            {searchTerm || searchField !== "all" || statusFilter !== "all" ? " found" : ""}
+            {searchTerm || investigationFilter !== "all" || statusFilter !== "all" ? " found" : ""}
           </p>
           <span
             className={`flex items-center gap-1.5 text-xs font-medium ${
@@ -214,6 +234,7 @@ export function NurseDashboard() {
       <PatientFormDialog
         open={dialogOpen}
         patient={editingPatient}
+        investigationSummaries={investigationSummaries}
         onClose={closeDialog}
         onSubmit={handleSavePatient}
       />

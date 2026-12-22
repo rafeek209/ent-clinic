@@ -1,19 +1,11 @@
-export type SearchField = "all" | "name" | "phone" | "examination"
 export type PatientStatusFilter = "all" | "free-reexam" | "regular"
-export type ExaminationFilter = "all" | "has-notes" | "has-photos" | "none"
 
 export type SearchablePatient = {
   id: string
   fullName: string
   phones: string[]
   freeReExam?: boolean
-}
-
-export type SearchableRecord = {
-  examinationNotes?: string
-  examinations?: { description?: string }[]
-  history?: string
-  labNotes?: string
+  investigationSummary?: string
 }
 
 const ARABIC_CHAR_MAP: Record<string, string> = {
@@ -109,14 +101,10 @@ export function bestSimilarityScore(query: string, fields: string[]): number {
   return fields.reduce((best, field) => Math.max(best, similarityScore(query, field)), 0)
 }
 
-export function examinationSearchText(record?: SearchableRecord | null): string {
-  if (!record) return ""
-  const descriptions = (record.examinations || [])
-    .map((exam) => exam.description || "")
-    .join(" ")
-  return [record.examinationNotes || "", descriptions, record.history || "", record.labNotes || ""]
-    .join(" ")
-    .trim()
+export function queryLooksLikePhone(query: string): boolean {
+  const trimmed = query.trim()
+  if (!trimmed) return false
+  return /\d/.test(trimmed) && !/\p{L}/u.test(trimmed)
 }
 
 export function patientMatchesStatus(
@@ -128,48 +116,31 @@ export function patientMatchesStatus(
   return !patient.freeReExam
 }
 
-export function recordMatchesExamination(
-  record: SearchableRecord | undefined,
-  examination: ExaminationFilter
+export function patientMatchesInvestigation(
+  patient: SearchablePatient,
+  investigationSummary: string
 ): boolean {
-  if (examination === "all") return true
-  const notes = Boolean(record?.examinationNotes?.trim())
-  const photos = Boolean(record?.examinations && record.examinations.length > 0)
-  if (examination === "has-notes") return notes
-  if (examination === "has-photos") return photos
-  return !notes && !photos
+  const selected = investigationSummary.trim().toLowerCase()
+  if (!selected || selected === "all") return true
+  return (patient.investigationSummary || "").trim().toLowerCase() === selected
 }
 
 export function searchPatients<T extends SearchablePatient>(
   patients: T[],
   options: {
     query: string
-    searchField: SearchField
     status: PatientStatusFilter
-    examination?: ExaminationFilter
-    records?: Record<string, SearchableRecord>
+    investigationSummary?: string
   }
 ): T[] {
   const query = options.query.trim()
-  const examination = options.examination || "all"
+  const searchPhone = queryLooksLikePhone(query)
 
   const ranked = patients
     .filter((patient) => patientMatchesStatus(patient, options.status))
-    .filter((patient) =>
-      recordMatchesExamination(options.records?.[patient.id], examination)
-    )
+    .filter((patient) => patientMatchesInvestigation(patient, options.investigationSummary || "all"))
     .map((patient) => {
-      const record = options.records?.[patient.id]
-      const fields: string[] = []
-      if (options.searchField === "all" || options.searchField === "name") {
-        fields.push(patient.fullName)
-      }
-      if (options.searchField === "all" || options.searchField === "phone") {
-        fields.push(...patient.phones)
-      }
-      if (options.searchField === "all" || options.searchField === "examination") {
-        fields.push(examinationSearchText(record))
-      }
+      const fields = searchPhone ? patient.phones : [patient.fullName]
       const score = query ? bestSimilarityScore(query, fields) : 1
       return { patient, score }
     })

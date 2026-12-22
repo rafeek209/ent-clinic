@@ -1,22 +1,16 @@
 "use client"
 
 import { Search } from "lucide-react"
-import type {
-  ExaminationFilter,
-  PatientStatusFilter,
-  SearchField,
-} from "@/lib/search"
+import type { PatientStatusFilter } from "@/lib/search"
 
 type PatientSearchFiltersProps = {
   query: string
   onQueryChange: (value: string) => void
-  searchField: SearchField
-  onSearchFieldChange: (value: SearchField) => void
   status: PatientStatusFilter
   onStatusChange: (value: PatientStatusFilter) => void
-  examination?: ExaminationFilter
-  onExaminationChange?: (value: ExaminationFilter) => void
-  includeExamination?: boolean
+  investigationSummary: string
+  onInvestigationSummaryChange: (value: string) => void
+  investigationSummaries: string[]
   compact?: boolean
   placeholder?: string
 }
@@ -27,15 +21,13 @@ const selectClass =
 export function PatientSearchFilters({
   query,
   onQueryChange,
-  searchField,
-  onSearchFieldChange,
   status,
   onStatusChange,
-  examination = "all",
-  onExaminationChange,
-  includeExamination = false,
+  investigationSummary,
+  onInvestigationSummaryChange,
+  investigationSummaries,
   compact = false,
-  placeholder = "Search by name, phone, or similar spelling...",
+  placeholder = "Search by name or phone number...",
 }: PatientSearchFiltersProps) {
   return (
     <div className={compact ? "space-y-2" : "space-y-3"}>
@@ -54,58 +46,41 @@ export function PatientSearchFilters({
         />
       </div>
 
-      <div className={`grid gap-2 ${compact ? "grid-cols-1" : "sm:grid-cols-3"}`}>
+      <div className={`grid gap-2 ${compact ? "grid-cols-1" : "sm:grid-cols-2"}`}>
         <label className="block">
           <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Search in
+            Investigation
           </span>
           <select
-            value={searchField}
-            onChange={(e) => onSearchFieldChange(e.target.value as SearchField)}
+            value={investigationSummary}
+            onChange={(e) => onInvestigationSummaryChange(e.target.value)}
             className={selectClass}
-            aria-label="Search field"
+            aria-label="Filter by investigation summary"
           >
-            <option value="all">All fields</option>
-            <option value="name">Name</option>
-            <option value="phone">Phone</option>
-            {includeExamination && <option value="examination">Examination</option>}
+            <option value="all">All investigations</option>
+            {investigationSummaries.map((summary) => (
+              <option key={summary} value={summary}>
+                {summary}
+              </option>
+            ))}
           </select>
         </label>
 
         <label className="block">
           <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Patient state
+            Free re-examination
           </span>
           <select
             value={status}
             onChange={(e) => onStatusChange(e.target.value as PatientStatusFilter)}
             className={selectClass}
-            aria-label="Filter by patient state"
+            aria-label="Filter by free re-examination"
           >
-            <option value="all">All states</option>
-            <option value="free-reexam">Free re-exam approved</option>
-            <option value="regular">Regular visit</option>
+            <option value="all">All patients</option>
+            <option value="free-reexam">Has free re-examination</option>
+            <option value="regular">No free re-examination</option>
           </select>
         </label>
-
-        {includeExamination && onExaminationChange && (
-          <label className="block">
-            <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              Examination
-            </span>
-            <select
-              value={examination}
-              onChange={(e) => onExaminationChange(e.target.value as ExaminationFilter)}
-              className={selectClass}
-              aria-label="Filter by examination"
-            >
-              <option value="all">All examinations</option>
-              <option value="has-notes">Has examination notes</option>
-              <option value="has-photos">Has examination photos</option>
-              <option value="none">No examination recorded</option>
-            </select>
-          </label>
-        )}
       </div>
     </div>
   )

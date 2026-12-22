@@ -19,9 +19,9 @@ import {
   AlertCircle,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { ImageUpload } from "@/components/doctor/image-upload"
+import { MultiImageUpload } from "@/components/doctor/multi-image-upload"
 import { CloudImage } from "@/components/doctor/cloud-image"
-import type { MedicalRecord, ImageField } from "@/lib/medical-records"
+import type { ImageGalleryField, MedicalRecord } from "@/lib/medical-records"
 import {
   scheduleSurgery,
   updateSurgery,
@@ -47,9 +47,9 @@ type MedicalTabsProps = {
   patientName?: string
   onChange: (record: MedicalRecord) => void
   onSave: (record: MedicalRecord) => void
-  onUploadImage: (field: ImageField, file: File) => void
-  onRemoveImage: (field: ImageField) => void
-  onUploadExamPhoto: (file: File) => void
+  onUploadImages: (field: ImageGalleryField, files: File[]) => void
+  onRemoveGalleryImage: (field: ImageGalleryField, photoId: string) => void
+  onUploadExamPhoto: (files: File[]) => void
   onRemoveExamPhoto: (examId: string) => void
   onPrintPrescription: (record: MedicalRecord) => void
   isSaving?: boolean
@@ -63,8 +63,8 @@ export function MedicalTabs({
   patientName = "Patient",
   onChange,
   onSave,
-  onUploadImage,
-  onRemoveImage,
+  onUploadImages,
+  onRemoveGalleryImage,
   onUploadExamPhoto,
   onRemoveExamPhoto,
   onPrintPrescription,
@@ -229,13 +229,13 @@ export function MedicalTabs({
                 className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm leading-relaxed outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
               />
             </div>
-            <ImageUpload
-              label="Upload X-Ray / Test Image"
-              imageUrl={record.xrayImageUrl}
-              uploading={uploadingField === "xrayImageUrl"}
-              removing={uploadingField === "remove:xrayImageUrl"}
-              onUpload={(file) => onUploadImage("xrayImageUrl", file)}
-              onRemove={() => onRemoveImage("xrayImageUrl")}
+            <MultiImageUpload
+              label="Upload X-Ray / Test Images"
+              photos={record.xrayImages || []}
+              uploading={uploadingField === "xrayImages"}
+              removingId={uploadingField?.startsWith("remove:xrayImages:") ? uploadingField.slice("remove:xrayImages:".length) : null}
+              onUpload={(files) => onUploadImages("xrayImages", files)}
+              onRemove={(photoId) => onRemoveGalleryImage("xrayImages", photoId)}
               alt="Uploaded X-ray or test image"
             />
           </div>
@@ -256,28 +256,27 @@ export function MedicalTabs({
                 className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm leading-relaxed outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
               />
             </div>
-            <ImageUpload
-              label="Upload History Document / Image"
-              imageUrl={record.historyImageUrl}
-              uploading={uploadingField === "historyImageUrl"}
-              removing={uploadingField === "remove:historyImageUrl"}
-              onUpload={(file) => onUploadImage("historyImageUrl", file)}
-              onRemove={() => onRemoveImage("historyImageUrl")}
+            <MultiImageUpload
+              label="Upload History Documents / Images"
+              photos={record.historyImages || []}
+              uploading={uploadingField === "historyImages"}
+              removingId={uploadingField?.startsWith("remove:historyImages:") ? uploadingField.slice("remove:historyImages:".length) : null}
+              onUpload={(files) => onUploadImages("historyImages", files)}
+              onRemove={(photoId) => onRemoveGalleryImage("historyImages", photoId)}
               alt="Uploaded medical history document"
-              height="h-72"
             />
           </div>
         )}
 
         {active === "prescriptions" && (
           <div className="grid gap-6 lg:grid-cols-2">
-            <ImageUpload
-              label="Upload Old Prescription"
-              imageUrl={record.oldPrescriptionUrl}
-              uploading={uploadingField === "oldPrescriptionUrl"}
-              removing={uploadingField === "remove:oldPrescriptionUrl"}
-              onUpload={(file) => onUploadImage("oldPrescriptionUrl", file)}
-              onRemove={() => onRemoveImage("oldPrescriptionUrl")}
+            <MultiImageUpload
+              label="Upload Old Prescriptions"
+              photos={record.oldPrescriptionImages || []}
+              uploading={uploadingField === "oldPrescriptionImages"}
+              removingId={uploadingField?.startsWith("remove:oldPrescriptionImages:") ? uploadingField.slice("remove:oldPrescriptionImages:".length) : null}
+              onUpload={(files) => onUploadImages("oldPrescriptionImages", files)}
+              onRemove={(photoId) => onRemoveGalleryImage("oldPrescriptionImages", photoId)}
               alt="Uploaded previous prescription"
             />
             <div>
@@ -608,19 +607,20 @@ export function MedicalTabs({
   )
 }
 
-function ExamUploadButton({ onUpload, uploading }: { onUpload: (file: File) => void; uploading?: boolean }) {
+function ExamUploadButton({ onUpload, uploading }: { onUpload: (files: File[]) => void; uploading?: boolean }) {
   return (
     <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input bg-transparent px-3 py-2 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground">
       {uploading ? <Loader2 className="h-4 w-4 animate-spin text-primary" /> : <Plus className="h-4 w-4" aria-hidden="true" />}
-      {uploading ? "Uploading Photo..." : "Upload Examination Photo"}
+      {uploading ? "Uploading Photos..." : "Upload Examination Photos"}
       <input
         type="file"
         accept="image/*"
+        multiple
         disabled={uploading}
         className="hidden"
         onChange={(e) => {
-          const file = e.target.files?.[0]
-          if (file) onUpload(file)
+          const files = Array.from(e.target.files || [])
+          if (files.length > 0) onUpload(files)
           e.target.value = ""
         }}
       />

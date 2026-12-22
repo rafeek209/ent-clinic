@@ -5,16 +5,24 @@ import { X, Loader2, AlertCircle, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { emptyPatient, type Patient } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
+import { normalizeInvestigationSummary } from "@/lib/investigation-summaries"
 
 type PatientFormDialogProps = {
   open: boolean
   /** When provided, the dialog is in "edit" mode and pre-fills the form. */
   patient: Patient | null
+  investigationSummaries?: string[]
   onClose: () => void
   onSubmit: (values: Omit<Patient, "id">, id?: string) => Promise<void> | void
 }
 
-export function PatientFormDialog({ open, patient, onClose, onSubmit }: PatientFormDialogProps) {
+export function PatientFormDialog({
+  open,
+  patient,
+  investigationSummaries = [],
+  onClose,
+  onSubmit,
+}: PatientFormDialogProps) {
   const [values, setValues] = useState<Omit<Patient, "id">>(emptyPatient)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -34,6 +42,7 @@ export function PatientFormDialog({ open, patient, onClose, onSubmit }: PatientF
           job: patient.job,
           lastVisit: patient.lastVisit || today,
           freeReExam: Boolean(patient.freeReExam),
+          investigationSummary: patient.investigationSummary || "",
         })
       } else {
         setValues({
@@ -41,6 +50,7 @@ export function PatientFormDialog({ open, patient, onClose, onSubmit }: PatientF
           phones: [""],
           lastVisit: today,
           freeReExam: false,
+          investigationSummary: "",
         })
       }
     }
@@ -103,6 +113,7 @@ export function PatientFormDialog({ open, patient, onClose, onSubmit }: PatientF
           fullName,
           job,
           address,
+          investigationSummary: normalizeInvestigationSummary(values.investigationSummary),
         },
         patient?.id
       )
@@ -223,6 +234,31 @@ export function PatientFormDialog({ open, patient, onClose, onSubmit }: PatientF
                 onChange={(e) => handleChange("address", e.target.value)}
                 className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-50"
               />
+            </div>
+
+            {/* Optional short investigation summary for the patient card */}
+            <div className="sm:col-span-2">
+              <label htmlFor="investigationSummary" className="mb-1.5 block text-sm font-medium text-foreground">
+                Investigation summary
+              </label>
+              <input
+                id="investigationSummary"
+                type="text"
+                list="investigation-summary-options"
+                disabled={isSaving}
+                value={values.investigationSummary || ""}
+                placeholder="Optional, one or two words"
+                onChange={(e) => handleChange("investigationSummary", e.target.value)}
+                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-50"
+              />
+              <datalist id="investigation-summary-options">
+                {investigationSummaries.map((summary) => (
+                  <option key={summary} value={summary} />
+                ))}
+              </datalist>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Optional. Choose a previous summary or type a new one or two word label.
+              </p>
             </div>
 
             {/* Last Visit Date */}

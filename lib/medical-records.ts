@@ -1,4 +1,4 @@
-import { collection, doc, setDoc, onSnapshot } from "firebase/firestore"
+import { doc, setDoc, onSnapshot } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 import {
   sanitizePersistedImageUrl,
@@ -11,31 +11,75 @@ export type ExaminationPhoto = {
   description: string
 }
 
+export type RecordPhoto = {
+  id: string
+  url: string | null
+}
+
 export type MedicalRecord = {
   patientId: string
   labNotes: string
   xrayImageUrl: string | null
+  xrayImages: RecordPhoto[]
   history: string
   historyImageUrl: string | null
+  historyImages: RecordPhoto[]
   oldPrescriptionUrl: string | null
+  oldPrescriptionImages: RecordPhoto[]
   newPrescription: string
   examinationNotes: string
   examinations: ExaminationPhoto[]
 }
 
-// Image fields that accept a single uploaded picture across the tabs.
-export type ImageField = "xrayImageUrl" | "historyImageUrl" | "oldPrescriptionUrl"
+export type ImageGalleryField = "xrayImages" | "historyImages" | "oldPrescriptionImages"
 
 const COLLECTION_NAME = "medicalRecords"
 
+function parsePhotoList(rawList: unknown, legacyUrl: unknown): RecordPhoto[] {
+  const photos: RecordPhoto[] = []
+
+  if (Array.isArray(rawList)) {
+    rawList.forEach((item, index) => {
+      if (typeof item === "string") {
+        const url = sanitizePersistedImageUrl(item)
+        if (url) photos.push({ id: `legacy-${index}`, url })
+        return
+      }
+      if (item && typeof item === "object") {
+        const photo = item as { id?: string; url?: string | null }
+        const url = sanitizePersistedImageUrl(photo.url)
+        if (url) photos.push({ id: photo.id || `photo-${index}`, url })
+      }
+    })
+  }
+
+  const legacy = sanitizePersistedImageUrl(typeof legacyUrl === "string" ? legacyUrl : null)
+  if (legacy && !photos.some((photo) => photo.url === legacy)) {
+    photos.unshift({ id: "legacy-single", url: legacy })
+  }
+
+  return photos
+}
+
+function firstPhotoUrl(photos: RecordPhoto[]): string | null {
+  return photos.find((photo) => photo.url)?.url || null
+}
+
 function parseMedicalRecord(patientId: string, data: Record<string, unknown>): MedicalRecord {
+  const xrayImages = parsePhotoList(data.xrayImages, data.xrayImageUrl)
+  const historyImages = parsePhotoList(data.historyImages, data.historyImageUrl)
+  const oldPrescriptionImages = parsePhotoList(data.oldPrescriptionImages, data.oldPrescriptionUrl)
+
   return {
     patientId,
     labNotes: (data.labNotes as string) ?? "",
-    xrayImageUrl: sanitizePersistedImageUrl(data.xrayImageUrl as string | null),
+    xrayImageUrl: firstPhotoUrl(xrayImages),
+    xrayImages,
     history: (data.history as string) ?? "",
-    historyImageUrl: sanitizePersistedImageUrl(data.historyImageUrl as string | null),
-    oldPrescriptionUrl: sanitizePersistedImageUrl(data.oldPrescriptionUrl as string | null),
+    historyImageUrl: firstPhotoUrl(historyImages),
+    historyImages,
+    oldPrescriptionUrl: firstPhotoUrl(oldPrescriptionImages),
+    oldPrescriptionImages,
     newPrescription: (data.newPrescription as string) ?? "",
     examinationNotes: (data.examinationNotes as string) ?? "",
     examinations: Array.isArray(data.examinations)
@@ -52,13 +96,25 @@ export function getDefaultMedicalRecord(patientId: string): MedicalRecord {
     patientId,
     labNotes: "",
     xrayImageUrl: null,
+    xrayImages: [],
     history: "",
     historyImageUrl: null,
+    historyImages: [],
     oldPrescriptionUrl: null,
+    oldPrescriptionImages: [],
     newPrescription: "",
     examinationNotes: "",
     examinations: [],
   }
+}
+
+function serializePhotos(photos: RecordPhoto[]): RecordPhoto[] {
+  return photos
+    .map((photo) => ({
+      id: photo.id,
+      url: sanitizePersistedImageUrl(photo.url),
+    }))
+    .filter((photo) => photo.url)
 }
 
 /**
@@ -88,45 +144,25 @@ export function subscribeMedicalRecord(
 }
 
 /**
- * Subscribe to every medical record so doctor search can match examination text.
- */
-export function subscribeMedicalRecords(
-  callback: (records: Record<string, MedicalRecord>) => void,
-  onError?: (error: Error) => void
-) {
-  return onSnapshot(
-    collection(db, COLLECTION_NAME),
-    (snapshot) => {
-      const records: Record<string, MedicalRecord> = {}
-      for (const docSnap of snapshot.docs) {
-        records[docSnap.id] = parseMedicalRecord(
-          docSnap.id,
-          docSnap.data() as Record<string, unknown>
-        )
-      }
-      callback(records)
-    },
-    (err) => {
-      console.error("Error subscribing to medical records:", err)
-      if (onError) onError(err)
-    }
-  )
-}
-
-/**
  * Save medical record text notes & data directly to Firestore.
  */
 export async function saveMedicalRecordToFirestore(record: MedicalRecord): Promise<void> {
+  const xrayImages = serializePhotos(record.xrayImages || [])
+  const historyImages = serializePhotos(record.historyImages || [])
+  const oldPrescriptionImages = serializePhotos(record.oldPrescriptionImages || [])
   const docRef = doc(db, COLLECTION_NAME, record.patientId)
   await setDoc(
     docRef,
     {
       patientId: record.patientId,
       labNotes: record.labNotes || "",
-      xrayImageUrl: sanitizePersistedImageUrl(record.xrayImageUrl),
+      xrayImages,
+      xrayImageUrl: firstPhotoUrl(xrayImages),
       history: record.history || "",
-      historyImageUrl: sanitizePersistedImageUrl(record.historyImageUrl),
-      oldPrescriptionUrl: sanitizePersistedImageUrl(record.oldPrescriptionUrl),
+      historyImages,
+      historyImageUrl: firstPhotoUrl(historyImages),
+      oldPrescriptionImages,
+      oldPrescriptionUrl: firstPhotoUrl(oldPrescriptionImages),
       newPrescription: record.newPrescription || "",
       examinationNotes: record.examinationNotes || "",
       examinations: (record.examinations || []).map((exam) => ({

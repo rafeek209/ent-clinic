@@ -23,6 +23,17 @@ service cloud.firestore {
       return isDoctor() || isNurse();
     }
 
+    function isValidInvestigationSummary() {
+      return request.resource.data.keys().hasOnly(['label', 'updatedAt'])
+        && request.resource.data.label is string
+        && request.resource.data.label.size() > 0
+        && request.resource.data.label.size() <= 40
+        && (
+          !('updatedAt' in request.resource.data)
+          || request.resource.data.updatedAt is string
+        );
+    }
+
     function emailLooksLikeDoctor() {
       return request.auth.token.email.matches('(?i).*fady.*')
         || request.auth.token.email.matches('(?i).*doctor.*');
@@ -76,6 +87,12 @@ service cloud.firestore {
         allow read, create, update: if isDoctor();
         allow delete: if isClinicStaff();
       }
+    }
+
+    match /investigationSummaries/{summaryId} {
+      allow read: if isClinicStaff();
+      allow create, update: if isClinicStaff() && isValidInvestigationSummary();
+      allow delete: if isDoctor();
     }
   }
 }
