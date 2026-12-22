@@ -48,7 +48,9 @@ type MedicalTabsProps = {
   onChange: (record: MedicalRecord) => void
   onSave: (record: MedicalRecord) => void
   onUploadImage: (field: ImageField, file: File) => void
+  onRemoveImage: (field: ImageField) => void
   onUploadExamPhoto: (file: File) => void
+  onRemoveExamPhoto: (examId: string) => void
   onPrintPrescription: (record: MedicalRecord) => void
   isSaving?: boolean
   saveSuccessMsg?: boolean
@@ -62,7 +64,9 @@ export function MedicalTabs({
   onChange,
   onSave,
   onUploadImage,
+  onRemoveImage,
   onUploadExamPhoto,
+  onRemoveExamPhoto,
   onPrintPrescription,
   isSaving = false,
   saveSuccessMsg = false,
@@ -229,7 +233,9 @@ export function MedicalTabs({
               label="Upload X-Ray / Test Image"
               imageUrl={record.xrayImageUrl}
               uploading={uploadingField === "xrayImageUrl"}
+              removing={uploadingField === "remove:xrayImageUrl"}
               onUpload={(file) => onUploadImage("xrayImageUrl", file)}
+              onRemove={() => onRemoveImage("xrayImageUrl")}
               alt="Uploaded X-ray or test image"
             />
           </div>
@@ -254,7 +260,9 @@ export function MedicalTabs({
               label="Upload History Document / Image"
               imageUrl={record.historyImageUrl}
               uploading={uploadingField === "historyImageUrl"}
+              removing={uploadingField === "remove:historyImageUrl"}
               onUpload={(file) => onUploadImage("historyImageUrl", file)}
+              onRemove={() => onRemoveImage("historyImageUrl")}
               alt="Uploaded medical history document"
               height="h-72"
             />
@@ -267,7 +275,9 @@ export function MedicalTabs({
               label="Upload Old Prescription"
               imageUrl={record.oldPrescriptionUrl}
               uploading={uploadingField === "oldPrescriptionUrl"}
+              removing={uploadingField === "remove:oldPrescriptionUrl"}
               onUpload={(file) => onUploadImage("oldPrescriptionUrl", file)}
+              onRemove={() => onRemoveImage("oldPrescriptionUrl")}
               alt="Uploaded previous prescription"
             />
             <div>
@@ -344,15 +354,11 @@ export function MedicalTabs({
                     />
                     <button
                       type="button"
-                      onClick={() =>
-                        onChange({
-                          ...record,
-                          examinations: record.examinations.filter((x) => x.id !== exam.id),
-                        })
-                      }
-                      className="mt-2 text-xs font-medium text-destructive hover:underline"
+                      disabled={uploadingField === "examinations" || uploadingField === `remove:${exam.id}`}
+                      onClick={() => onRemoveExamPhoto(exam.id)}
+                      className="mt-2 text-xs font-medium text-destructive hover:underline disabled:opacity-50"
                     >
-                      Remove photo
+                      {uploadingField === `remove:${exam.id}` ? "Removing photo..." : "Remove photo"}
                     </button>
                   </div>
                 ))}

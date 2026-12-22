@@ -1,6 +1,5 @@
 import { collection, doc, setDoc, onSnapshot } from "firebase/firestore"
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage"
-import { db, storage } from "@/lib/firebase"
+import { db } from "@/lib/firebase"
 import {
   sanitizePersistedImageUrl,
   uploadImageWithCloudFallback,
@@ -140,33 +139,14 @@ export async function saveMedicalRecordToFirestore(record: MedicalRecord): Promi
   )
 }
 
-async function uploadMedicalImageToFirebaseStorage(
-  patientId: string,
-  file: File,
-  folder: string
-): Promise<string> {
-  const fileExt = file.name.split(".").pop() || "jpg"
-  const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${fileExt}`
-  const storageRef = ref(storage, `medical-records/${patientId}/${folder}/${fileName}`)
-
-  const snapshot = await uploadBytes(storageRef, file)
-  const downloadUrl = await getDownloadURL(snapshot.ref)
-  return downloadUrl
-}
-
 /**
  * Upload an image to the clinic image server.
- * If that server is unreachable, try Firebase Storage, then Firestore.
+ * If that server is unreachable, save the photo in Firestore.
  */
 export async function uploadMedicalImageToStorage(
   patientId: string,
   file: File,
   folder: string
 ): Promise<string> {
-  return uploadImageWithCloudFallback(
-    patientId,
-    file,
-    folder,
-    uploadMedicalImageToFirebaseStorage
-  )
+  return uploadImageWithCloudFallback(patientId, file, folder)
 }

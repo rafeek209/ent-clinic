@@ -43,6 +43,8 @@ const upload = multer({
 })
 
 let certCache = { fetchedAt: 0, certs: {} }
+const roleCache = new Map()
+const ROLE_CACHE_MS = 5 * 60 * 1000
 
 async function getSigningKey(kid) {
   const now = Date.now()
@@ -70,18 +72,23 @@ async function requireDoctor(req, res, next) {
       audience: PROJECT_ID,
     })
     const uid = payload.sub
-    const profileUrl =
-      `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}` +
-      `/databases/(default)/documents/users/${encodeURIComponent(uid)}`
-    const profileResponse = await fetch(profileUrl, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!profileResponse.ok) {
-      res.status(403).json({ error: "Only a signed-in doctor can use clinic images." })
-      return
+    const cachedRole = roleCache.get(uid)
+    let role = cachedRole && cachedRole.expiresAt > Date.now() ? cachedRole.role : null
+    if (!role) {
+      const profileUrl =
+        `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}` +
+        `/databases/(default)/documents/users/${encodeURIComponent(uid)}`
+      const profileResponse = await fetch(profileUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!profileResponse.ok) {
+        res.status(403).json({ error: "Only a signed-in doctor can use clinic images." })
+        return
+      }
+      const profile = await profileResponse.json()
+      role = profile.fields && profile.fields.role && profile.fields.role.stringValue
+      if (role) roleCache.set(uid, { role, expiresAt: Date.now() + ROLE_CACHE_MS })
     }
-    const profile = await profileResponse.json()
-    const role = profile.fields && profile.fields.role && profile.fields.role.stringValue
     if (role !== "doctor") {
       res.status(403).json({ error: "Only a signed-in doctor can use clinic images." })
       return

@@ -16,10 +16,17 @@ export const FIRESTORE_IMAGE_PREFIX = "firestore-image:"
 const IMAGES_COLLECTION = "medicalImages"
 const CHUNK_SIZE_BYTES = 900_000
 const MAX_STORED_BYTES = 8 * 1024 * 1024
-const MAX_DIMENSION = 2048
-const JPEG_QUALITY = 0.86
+const MAX_DIMENSION = 1600
+const JPEG_QUALITY = 0.78
+const SKIP_COMPRESS_BYTES = 280_000
+const SERVER_HEALTH_TIMEOUT_MS = 3500
+const SERVER_UPLOAD_TIMEOUT_MS = 15000
+const SERVER_DOWNLOAD_TIMEOUT_MS = 12000
+const SERVER_DELETE_TIMEOUT_MS = 8000
+const SERVER_HEALTH_CACHE_MS = 30_000
 
 const resolvedUrlCache = new Map<string, string>()
+let imageServerHealth = { checkedAt: 0, ok: false }
 
 export function imageServerBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_IMAGE_SERVER_URL || "").replace(/\/$/, "")
@@ -47,32 +54,112 @@ function firestoreImageId(url: string): string {
   return url.slice(FIRESTORE_IMAGE_PREFIX.length)
 }
 
-async function compressImageForCloud(file: File): Promise<{ blob: Blob; contentType: string }> {
-  if (!file.type.startsWith("image/")) {
-    throw new Error("Only image files can be uploaded.")
-  }
+function rememberResolvedImage(url: string, blob: Blob) {
+  const previous = resolvedUrlCache.get(url)
+  if (previous) URL.revokeObjectURL(previous)
+  resolvedUrlCache.set(url, URL.createObjectURL(blob))
+}
 
-  if (file.size <= 350_000 && (file.type === "image/jpeg" || file.type === "image/webp")) {
-    return { blob: file, contentType: file.type }
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController()
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { ...options, signal: controller.signal })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("The clinic image server took too long to respond.")
+    }
+    throw error
+  } finally {
+    globalThis.clearTimeout(timer)
+  }
+}
+
+async function imageServerIsReachable(): Promise<boolean> {
+  const base = imageServerBaseUrl()
+  if (!base) return false
+
+  const now = Date.now()
+  if (now - imageServerHealth.checkedAt < SERVER_HEALTH_CACHE_MS) {
+    return imageServerHealth.ok
   }
 
   try {
+    const response = await fetchWithTimeout(`${base}/health`, { method: "GET" }, SERVER_HEALTH_TIMEOUT_MS)
+    imageServerHealth = { checkedAt: now, ok: response.ok }
+  } catch {
+    imageServerHealth = { checkedAt: now, ok: false }
+  }
+
+  return imageServerHealth.ok
+}
+
+async function decodeImage(file: Blob): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void; close: () => void }> {
+  if (typeof createImageBitmap === "function") {
     const bitmap = await createImageBitmap(file)
-    const scale = Math.min(1, MAX_DIMENSION / Math.max(bitmap.width, bitmap.height))
-    const width = Math.max(1, Math.round(bitmap.width * scale))
-    const height = Math.max(1, Math.round(bitmap.height * scale))
+    return {
+      width: bitmap.width,
+      height: bitmap.height,
+      draw: (ctx, width, height) => ctx.drawImage(bitmap, 0, 0, width, height),
+      close: () => bitmap.close(),
+    }
+  }
+
+  const objectUrl = URL.createObjectURL(file)
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image()
+      element.onload = () => resolve(element)
+      element.onerror = () => reject(new Error("Could not read this image."))
+      element.src = objectUrl
+    })
+    return {
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+      draw: (ctx, width, height) => ctx.drawImage(image, 0, 0, width, height),
+      close: () => URL.revokeObjectURL(objectUrl),
+    }
+  } catch (error) {
+    URL.revokeObjectURL(objectUrl)
+    throw error
+  }
+}
+
+async function compressImageForCloud(file: File): Promise<{ blob: Blob; contentType: string }> {
+  if (file.type && !file.type.startsWith("image/")) {
+    throw new Error("Only image files can be uploaded.")
+  }
+
+  try {
+    const decoded = await decodeImage(file)
+    const scale = Math.min(1, MAX_DIMENSION / Math.max(decoded.width, decoded.height, 1))
+    const width = Math.max(1, Math.round(decoded.width * scale))
+    const height = Math.max(1, Math.round(decoded.height * scale))
+    const alreadySmallJpeg =
+      file.type === "image/jpeg" &&
+      file.size <= SKIP_COMPRESS_BYTES &&
+      scale === 1
+
+    if (alreadySmallJpeg) {
+      decoded.close()
+      return { blob: file, contentType: file.type }
+    }
 
     const canvas = document.createElement("canvas")
     canvas.width = width
     canvas.height = height
     const ctx = canvas.getContext("2d")
     if (!ctx) {
-      bitmap.close()
-      return { blob: file, contentType: file.type || "image/jpeg" }
+      decoded.close()
+      throw new Error("Could not compress the image for upload.")
     }
 
-    ctx.drawImage(bitmap, 0, 0, width, height)
-    bitmap.close()
+    decoded.draw(ctx, width, height)
+    decoded.close()
 
     const blob = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob(
@@ -87,8 +174,11 @@ async function compressImageForCloud(file: File): Promise<{ blob: Blob; contentT
 
     return { blob, contentType: "image/jpeg" }
   } catch (error) {
-    console.warn("Image compression failed, uploading the original file:", error)
-    return { blob: file, contentType: file.type || "image/jpeg" }
+    if (file.size <= SKIP_COMPRESS_BYTES && (file.type === "image/jpeg" || file.type === "image/webp" || file.type === "image/png")) {
+      console.warn("Image compression failed, uploading the original small file:", error)
+      return { blob: file, contentType: file.type || "image/jpeg" }
+    }
+    throw new Error("Could not prepare this photo for upload. Use a JPEG or PNG image.")
   }
 }
 
@@ -115,14 +205,16 @@ async function uploadImageToFirestore(
     createdAt: new Date().toISOString(),
   })
 
-  for (let index = 0; index < chunkCount; index += 1) {
-    const start = index * CHUNK_SIZE_BYTES
-    const slice = bytes.subarray(start, start + CHUNK_SIZE_BYTES)
-    await setDoc(doc(db, IMAGES_COLLECTION, imageId, "chunks", String(index).padStart(4, "0")), {
-      index,
-      data: Bytes.fromUint8Array(slice),
+  await Promise.all(
+    Array.from({ length: chunkCount }, (_, index) => {
+      const start = index * CHUNK_SIZE_BYTES
+      const slice = bytes.subarray(start, start + CHUNK_SIZE_BYTES)
+      return setDoc(doc(db, IMAGES_COLLECTION, imageId, "chunks", String(index).padStart(4, "0")), {
+        index,
+        data: Bytes.fromUint8Array(slice),
+      })
     })
-  }
+  )
 
   return `${FIRESTORE_IMAGE_PREFIX}${imageId}`
 }
@@ -148,11 +240,15 @@ async function uploadImageToServer(
   body.append("patientId", patientId)
   body.append("folder", folder)
 
-  const response = await fetch(`${base}/v1/images`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
-    body,
-  })
+  const response = await fetchWithTimeout(
+    `${base}/v1/images`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body,
+    },
+    SERVER_UPLOAD_TIMEOUT_MS
+  )
 
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { error?: string } | null
@@ -167,34 +263,27 @@ async function uploadImageToServer(
 export async function uploadImageWithCloudFallback(
   patientId: string,
   file: File,
-  folder: string,
-  uploadToStorage: (patientId: string, file: File, folder: string) => Promise<string>
+  folder: string
 ): Promise<string> {
   const prepared = await compressImageForCloud(file)
-  const uploadFile =
-    prepared.blob instanceof File
-      ? prepared.blob
-      : new File([prepared.blob], file.name.replace(/\.\w+$/, ".jpg"), {
-          type: prepared.contentType,
-        })
 
-  if (imageServerBaseUrl()) {
+  if (await imageServerIsReachable()) {
     try {
-      return await uploadImageToServer(patientId, prepared.blob, prepared.contentType, folder)
+      const url = await uploadImageToServer(patientId, prepared.blob, prepared.contentType, folder)
+      rememberResolvedImage(url, prepared.blob)
+      return url
     } catch (serverError) {
       const message = serverError instanceof Error ? serverError.message : ""
       const rejected = /doctor|sign in|rejected/i.test(message)
       if (rejected) throw serverError
+      imageServerHealth = { checkedAt: Date.now(), ok: false }
       console.warn("Clinic image server upload failed, saving image to Firestore instead:", serverError)
     }
   }
 
-  try {
-    return await uploadToStorage(patientId, uploadFile, folder)
-  } catch (storageError) {
-    console.warn("Firebase Storage upload failed, saving image to Firestore instead:", storageError)
-    return uploadImageToFirestore(patientId, prepared.blob, prepared.contentType, folder)
-  }
+  const url = await uploadImageToFirestore(patientId, prepared.blob, prepared.contentType, folder)
+  rememberResolvedImage(url, prepared.blob)
+  return url
 }
 
 async function resolveImageServerUrl(url: string): Promise<string> {
@@ -202,9 +291,11 @@ async function resolveImageServerUrl(url: string): Promise<string> {
   if (cached) return cached
 
   const token = await currentIdToken()
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
+  const response = await fetchWithTimeout(
+    url,
+    { headers: { Authorization: `Bearer ${token}` } },
+    SERVER_DOWNLOAD_TIMEOUT_MS
+  )
   if (!response.ok) throw new Error("The clinic image server could not load this photo.")
 
   const blob = await response.blob()
@@ -223,10 +314,14 @@ async function deleteImageServerPhoto(url: string): Promise<void> {
   const base = imageServerBaseUrl()
   if (!id || !base) return
   const token = await currentIdToken()
-  await fetch(`${base}/v1/images/${id}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
-  })
+  await fetchWithTimeout(
+    `${base}/v1/images/${id}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    },
+    SERVER_DELETE_TIMEOUT_MS
+  )
 }
 
 async function deleteFirestoreImage(url: string): Promise<void> {
@@ -257,10 +352,14 @@ export async function deleteClinicImagesForPatient(patientId: string): Promise<v
   if (base) {
     try {
       const token = await currentIdToken()
-      await fetch(`${base}/v1/patients/${encodeURIComponent(patientId)}/images`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      await fetchWithTimeout(
+        `${base}/v1/patients/${encodeURIComponent(patientId)}/images`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+        },
+        SERVER_DELETE_TIMEOUT_MS
+      )
     } catch (error) {
       console.warn("Could not delete patient photos from the image server:", error)
     }

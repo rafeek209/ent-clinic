@@ -26,6 +26,7 @@ import {
   type MedicalRecord,
   type ImageField,
 } from "@/lib/medical-records"
+import { deleteStoredClinicImage } from "@/lib/cloud-images"
 import {
   searchPatients,
   type ExaminationFilter,
@@ -270,8 +271,10 @@ export function DoctorDashboard() {
       ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
       : null
     if (!startingRecord || !patientId) return
+    const wasDirty = dirtyRef.current
     setUploadingField(field)
     setUploadError(null)
+    setRecordDirty(true)
 
     const localUrl = URL.createObjectURL(file)
     const previewRecord = { ...startingRecord, [field]: localUrl }
@@ -280,9 +283,13 @@ export function DoctorDashboard() {
     try {
       const storageUrl = await uploadMedicalImageToStorage(patientId, file, field)
       const latestRecord = recordsRef.current[patientId] ?? startingRecord
+      const previousUrl = startingRecord[field]
       const updatedRecord = { ...latestRecord, [field]: storageUrl }
       setRecords((prev) => ({ ...prev, [patientId]: updatedRecord }))
       await saveMedicalRecordToFirestore(updatedRecord)
+      if (previousUrl && previousUrl !== storageUrl) {
+        await deleteStoredClinicImage(previousUrl)
+      }
       if (selectedIdRef.current === patientId) setRecordDirty(false)
     } catch (err) {
       console.error("Cloud image upload error:", err)
@@ -293,6 +300,37 @@ export function DoctorDashboard() {
       setUploadError(
         "Image upload failed. The photo was not saved. Text notes can still be saved."
       )
+      setRecordDirty(wasDirty)
+    } finally {
+      setUploadingField(null)
+    }
+  }
+
+  async function handleRemoveImage(field: ImageField) {
+    const patientId = selectedId
+    const startingRecord = patientId
+      ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
+      : null
+    const imageUrl = startingRecord?.[field]
+    if (!startingRecord || !patientId || !imageUrl) return
+    if (!window.confirm("Remove this image from the medical record?")) return
+
+    const wasDirty = dirtyRef.current
+    setUploadingField(`remove:${field}`)
+    setUploadError(null)
+    setRecordDirty(true)
+    const updatedRecord = { ...startingRecord, [field]: null }
+    setRecords((prev) => ({ ...prev, [patientId]: updatedRecord }))
+
+    try {
+      await saveMedicalRecordToFirestore(updatedRecord)
+      await deleteStoredClinicImage(imageUrl)
+      if (selectedIdRef.current === patientId) setRecordDirty(false)
+    } catch (err) {
+      console.error("Cloud image remove error:", err)
+      setRecords((prev) => ({ ...prev, [patientId]: startingRecord }))
+      setUploadError("The image could not be removed. Please try again.")
+      setRecordDirty(wasDirty)
     } finally {
       setUploadingField(null)
     }
@@ -304,8 +342,10 @@ export function DoctorDashboard() {
       ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
       : null
     if (!startingRecord || !patientId) return
+    const wasDirty = dirtyRef.current
     setUploadingField("examinations")
     setUploadError(null)
+    setRecordDirty(true)
 
     const tempId = `e-${Date.now()}`
     const localUrl = URL.createObjectURL(file)
@@ -342,6 +382,40 @@ export function DoctorDashboard() {
       setUploadError(
         "Examination photo upload failed. The photo was not saved. Text notes can still be saved."
       )
+      setRecordDirty(wasDirty)
+    } finally {
+      setUploadingField(null)
+    }
+  }
+
+  async function handleRemoveExamPhoto(examId: string) {
+    const patientId = selectedId
+    const startingRecord = patientId
+      ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
+      : null
+    const exam = startingRecord?.examinations.find((item) => item.id === examId)
+    if (!startingRecord || !patientId || !exam) return
+    if (!window.confirm("Remove this examination photo?")) return
+
+    const wasDirty = dirtyRef.current
+    setUploadingField(`remove:${examId}`)
+    setUploadError(null)
+    setRecordDirty(true)
+    const updatedRecord = {
+      ...startingRecord,
+      examinations: startingRecord.examinations.filter((item) => item.id !== examId),
+    }
+    setRecords((prev) => ({ ...prev, [patientId]: updatedRecord }))
+
+    try {
+      await saveMedicalRecordToFirestore(updatedRecord)
+      await deleteStoredClinicImage(exam.url)
+      if (selectedIdRef.current === patientId) setRecordDirty(false)
+    } catch (err) {
+      console.error("Cloud examination remove error:", err)
+      setRecords((prev) => ({ ...prev, [patientId]: startingRecord }))
+      setUploadError("The examination photo could not be removed. Please try again.")
+      setRecordDirty(wasDirty)
     } finally {
       setUploadingField(null)
     }
@@ -575,7 +649,9 @@ export function DoctorDashboard() {
                 onChange={handleRecordChange}
                 onSave={handleSaveRecord}
                 onUploadImage={handleUploadImage}
+                onRemoveImage={handleRemoveImage}
                 onUploadExamPhoto={handleUploadExamPhoto}
+                onRemoveExamPhoto={handleRemoveExamPhoto}
                 onPrintPrescription={handlePrintPrescription}
                 isSaving={isSavingRecord}
                 saveSuccessMsg={saveSuccessMsg}
