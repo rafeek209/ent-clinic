@@ -62,6 +62,7 @@ export function DoctorDashboard() {
   const [visitNotes, setVisitNotes] = useState<VisitDiagnosis[]>([])
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [diagnosisSearchOpen, setDiagnosisSearchOpen] = useState(false)
+  const [diagnosisRequest, setDiagnosisRequest] = useState(0)
   const [creatingVisit, setCreatingVisit] = useState(false)
   const recordKey = selectedId && (selectedVisitId || legacyOpen)
     ? `${selectedId}/${selectedVisitId ?? "legacy"}`
@@ -768,6 +769,7 @@ export function DoctorDashboard() {
                   </h3>
                   <MedicalTabs
                     key={recordKey}
+                    diagnosisRequest={diagnosisRequest}
                     record={activeRecord}
                     patientName={selectedPatient.fullName}
                     previousDiagnoses={(visitHistory ?? []).flatMap((visit) => {
@@ -824,7 +826,10 @@ export function DoctorDashboard() {
           patients={patients}
           onClose={() => setDiagnosisSearchOpen(false)}
           onSelect={(patientId, visitId) => {
-            if (openPatient(patientId, visitId)) setDiagnosisSearchOpen(false)
+            if (openPatient(patientId, visitId)) {
+              setDiagnosisRequest((request) => request + 1)
+              setDiagnosisSearchOpen(false)
+            }
           }}
         />
       )}

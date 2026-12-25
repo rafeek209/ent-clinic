@@ -49,6 +49,7 @@ const TABS: { key: TabKey; label: string; icon: typeof FlaskConical }[] = [
 
 type MedicalTabsProps = {
   record: MedicalRecord
+  diagnosisRequest: number
   patientName?: string
   previousDiagnoses: { id: string; dateStr: string; diagnosis: string }[]
   onOpenVisit: (visitId: string) => void
@@ -67,6 +68,7 @@ type MedicalTabsProps = {
 
 export function MedicalTabs({
   record,
+  diagnosisRequest,
   patientName = "Patient",
   previousDiagnoses,
   onOpenVisit,
@@ -85,6 +87,10 @@ export function MedicalTabs({
   const [active, setActive] = useState<TabKey>(record.visitId ? "diagnosis" : "investigations")
   const [diagnosisSource, setDiagnosisSource] = useState("")
   const sourceVisit = previousDiagnoses.find((visit) => visit.id === record.continuedFromVisitId)
+
+  useEffect(() => {
+    if (record.visitId) setActive("diagnosis")
+  }, [diagnosisRequest, record.visitId])
 
   // Surgery tab state
   const todayStr = localIsoDate()
@@ -227,20 +233,22 @@ export function MedicalTabs({
       <div className="py-6">
         {active === "diagnosis" && (
           <div className="grid gap-4">
-            <label className="grid gap-2 text-sm font-medium">
-              Reason for visit
+            <div className="grid gap-2 text-sm font-medium">
+              <label htmlFor="visit-reason">Reason for visit</label>
               <textarea
+                id="visit-reason"
                 rows={2}
                 value={record.visitReason}
                 onChange={(event) => onChange({ ...record, visitReason: event.target.value })}
                 className="w-full resize-y rounded-lg border border-input bg-background p-3 font-normal"
               />
-            </label>
+            </div>
             {previousDiagnoses.length > 0 && (
               <div className="flex flex-wrap items-end gap-2">
-                <label className="grid gap-2 text-sm font-medium">
-                  Previous diagnosis
+                <div className="grid gap-2 text-sm font-medium">
+                  <label htmlFor="previous-diagnosis">Previous diagnosis</label>
                   <select
+                    id="previous-diagnosis"
                     value={diagnosisSource}
                     onChange={(event) => setDiagnosisSource(event.target.value)}
                     className="rounded-lg border border-input bg-background px-3 py-2 font-normal"
@@ -250,7 +258,7 @@ export function MedicalTabs({
                       <option key={item.id} value={item.id}>{formatDate(item.dateStr)} · {item.diagnosis.trim().slice(0, 55)}</option>
                     ))}
                   </select>
-                </label>
+                </div>
                 <Button
                   type="button"
                   variant="outline"
@@ -275,15 +283,16 @@ export function MedicalTabs({
                 View source visit from {formatDate(sourceVisit.dateStr)}
               </button>
             )}
-            <label className="grid gap-2 text-sm font-medium">
-              Diagnosis
+            <div className="grid gap-2 text-sm font-medium">
+              <label htmlFor="visit-diagnosis">Diagnosis</label>
               <textarea
+                id="visit-diagnosis"
                 rows={10}
                 value={record.diagnosis}
                 onChange={(event) => onChange({ ...record, diagnosis: event.target.value })}
                 className="w-full resize-y rounded-lg border border-input bg-background p-3 font-normal leading-relaxed"
               />
-            </label>
+            </div>
           </div>
         )}
 
