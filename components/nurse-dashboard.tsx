@@ -21,10 +21,6 @@ import {
   searchPatients,
   type PatientStatusFilter,
 } from "@/lib/search"
-import {
-  subscribeInvestigationSummaries,
-  uniqueInvestigationSummaries,
-} from "@/lib/investigation-summaries"
 import { useAuth } from "@/lib/auth-context"
 import { LoginForm } from "@/components/login-form"
 
@@ -40,8 +36,6 @@ export function NurseDashboard() {
   const [shellReady, setShellReady] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState<PatientStatusFilter>("all")
-  const [investigationFilter, setInvestigationFilter] = useState("all")
-  const [savedSummaries, setSavedSummaries] = useState<string[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingPatient, setEditingPatient] = useState<Patient | null>(null)
 
@@ -103,29 +97,13 @@ export function NurseDashboard() {
     return [...result.values()]
   }, [offline.directory, offline.pending, today])
 
-  useEffect(() => {
-    if (!user) return
-    const unsubscribe = subscribeInvestigationSummaries(setSavedSummaries)
-    return () => unsubscribe()
-  }, [user])
-
-  const investigationSummaries = useMemo(
-    () =>
-      uniqueInvestigationSummaries([
-        ...savedSummaries,
-        ...patients.map((patient) => patient.investigationSummary),
-      ]),
-    [savedSummaries, patients]
-  )
-
   const filteredPatients = useMemo(
     () =>
       searchPatients(patients, {
         query: searchTerm,
         status: statusFilter,
-        investigationSummary: investigationFilter,
       }),
-    [patients, searchTerm, statusFilter, investigationFilter]
+    [patients, searchTerm, statusFilter]
   )
 
   // 2. Early returns AFTER all hooks have been invoked
@@ -224,9 +202,6 @@ export function NurseDashboard() {
               onQueryChange={setSearchTerm}
               status={statusFilter}
               onStatusChange={setStatusFilter}
-              investigationSummary={investigationFilter}
-              onInvestigationSummaryChange={setInvestigationFilter}
-              investigationSummaries={investigationSummaries}
               placeholder="Search by name or phone number..."
             />
           </div>
@@ -240,7 +215,7 @@ export function NurseDashboard() {
         <div className="mb-3 flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {filteredPatients.length} patient{filteredPatients.length === 1 ? "" : "s"}
-            {searchTerm || investigationFilter !== "all" || statusFilter !== "all" ? " found" : ""}
+            {searchTerm || statusFilter !== "all" ? " found" : ""}
           </p>
           <span role="status" className="text-xs font-medium text-muted-foreground">
             {!offline.online ? "Offline" : offline.connected ? (shellReady && offline.directory ? "Offline access ready" : "Connected") : "Connecting…"}
@@ -285,7 +260,6 @@ export function NurseDashboard() {
       <PatientFormDialog
         open={dialogOpen}
         patient={editingPatient}
-        investigationSummaries={investigationSummaries}
         onClose={closeDialog}
         onSubmit={handleSavePatient}
         allowPrescriptionPhotos

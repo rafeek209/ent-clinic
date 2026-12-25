@@ -13,10 +13,6 @@ import { localIsoDate } from "@/lib/local-date"
 import { patientVisits, recordPatientVisit, storedLastVisit, storedReExamWindow } from "@/lib/visits"
 import { isReExamAvailable, type ReExamWindow } from "@/lib/re-examinations"
 import { deleteClinicImagesForPatient } from "@/lib/cloud-images"
-import {
-  normalizeInvestigationSummary,
-  rememberInvestigationSummary,
-} from "@/lib/investigation-summaries"
 
 export type Patient = {
   id: string
@@ -28,7 +24,6 @@ export type Patient = {
   lastVisit?: string // Stored as "YYYY-MM-DD" for form inputs, derived from Firestore Timestamp
   freeReExam?: boolean
   reExamWindow?: ReExamWindow | null
-  investigationSummary?: string
 }
 
 export const emptyPatient: Omit<Patient, "id"> = {
@@ -39,7 +34,6 @@ export const emptyPatient: Omit<Patient, "id"> = {
   job: "",
   lastVisit: localIsoDate(),
   freeReExam: false,
-  investigationSummary: "",
 }
 
 const PATIENTS_COLLECTION = "patients"
@@ -109,9 +103,6 @@ export function subscribePatients(
           lastVisit: storedLastVisit(data),
           freeReExam: isReExamAvailable(reExamWindow, localIsoDate()),
           reExamWindow,
-          investigationSummary: normalizeInvestigationSummary(
-            typeof data.investigationSummary === "string" ? data.investigationSummary : ""
-          ),
         }
       })
       list.sort((a, b) =>
@@ -134,7 +125,6 @@ export function patientProfile(values: Omit<Patient, "id">) {
     address: values.address,
     phones: phones.length ? phones : ["N/A"],
     job: values.job,
-    investigationSummary: normalizeInvestigationSummary(values.investigationSummary),
   }
 }
 
@@ -156,11 +146,6 @@ export async function savePatientToFirestore(
     })
   }
 
-  if (profile.investigationSummary) {
-    void rememberInvestigationSummary(profile.investigationSummary).catch((error) => {
-      console.warn("Could not save the investigation summary to the clinic list:", error)
-    })
-  }
   return savedId
 }
 

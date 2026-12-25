@@ -70,11 +70,6 @@ export function PatientTable({ patients, onEdit, onDelete, onNewVisit }: Patient
                 <td className="px-6 py-4 font-medium text-foreground">
                   <div className="flex items-center gap-2">
                     <span dir="auto">{patient.fullName}</span>
-                    {patient.investigationSummary ? (
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                        {patient.investigationSummary}
-                      </span>
-                    ) : null}
                   </div>
                 </td>
                 <td className="px-6 py-4 text-muted-foreground">{patient.age}</td>
@@ -145,11 +140,6 @@ export function PatientTable({ patients, onEdit, onDelete, onNewVisit }: Patient
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <p dir="auto" className="font-medium text-foreground">{patient.fullName}</p>
-                  {patient.investigationSummary ? (
-                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-                      {patient.investigationSummary}
-                    </span>
-                  ) : null}
                   {patient.freeReExam && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                       <CheckCircle2 className="size-3" />

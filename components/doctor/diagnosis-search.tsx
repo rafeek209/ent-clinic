@@ -2,10 +2,13 @@
 
 import { useDeferredValue, useEffect, useMemo, useState } from "react"
 import { Search, X } from "lucide-react"
+import { diagnosisExcerpt, indexDiagnosis, searchDiagnoses } from "@/lib/diagnosis-search"
 import { subscribeVisitDiagnoses, type VisitDiagnosis } from "@/lib/medical-records"
 import { formatDate, type Patient } from "@/lib/patients"
 import { Button } from "@/components/ui/button"
 import { ScreenPanel } from "@/components/screen-panel"
+
+const PAGE_SIZE = 50
 
 export function DiagnosisSearch({
   patients,
@@ -19,34 +22,27 @@ export function DiagnosisSearch({
   const [notes, setNotes] = useState<VisitDiagnosis[] | null>(null)
   const [error, setError] = useState(false)
   const [query, setQuery] = useState("")
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const search = useDeferredValue(query.trim())
 
   useEffect(() => {
     return subscribeVisitDiagnoses(null, setNotes, () => setError(true))
   }, [])
 
-  const matches = useMemo(() => {
-    if (!search || !notes) return []
-    const escaped = search.split(/\s+/).map((word) =>
-      word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    ).join("\\s+")
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "iu")
+  const indexedNotes = useMemo(() => {
     const patientsById = new Map(patients.map((patient) => [patient.id, patient]))
-    return notes.flatMap((note) => {
+    return (notes ?? []).flatMap((note) => {
       const patient = patientsById.get(note.patientId)
-      const match = pattern.exec(note.diagnosis)
-      if (!patient || !match) return []
-      const start = Math.max(0, match.index - 55)
-      const end = match.index + match[0].length
-      return [{
-        note,
-        patient,
-        before: (start ? "…" : "") + note.diagnosis.slice(start, match.index),
-        term: match[0],
-        after: note.diagnosis.slice(end, end + 90) + (end + 90 < note.diagnosis.length ? "…" : ""),
-      }]
-    }).sort((a, b) => b.note.dateStr.localeCompare(a.note.dateStr) || a.patient.fullName.localeCompare(b.patient.fullName))
-  }, [notes, search, patients])
+      if (!patient || !note.diagnosis.trim()) return []
+      return [indexDiagnosis({ note, patient }, note.diagnosis)]
+    })
+  }, [notes, patients])
+
+  const matches = useMemo(() => searchDiagnoses(indexedNotes, search).sort((a, b) =>
+    b.score - a.score ||
+    b.entry.item.note.dateStr.localeCompare(a.entry.item.note.dateStr) ||
+    a.entry.item.patient.fullName.localeCompare(b.entry.item.patient.fullName)
+  ), [indexedNotes, search])
 
   return (
     <ScreenPanel labelledBy="diagnosis-search-title" onClose={onClose} maxWidthClass="md:max-w-2xl">
@@ -63,9 +59,12 @@ export function DiagnosisSearch({
             autoFocus
             type="search"
             aria-label="Search all visit diagnoses"
-            placeholder="Enter a word or phrase"
+            placeholder="Enter a partial word or phrase"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value)
+              setVisibleCount(PAGE_SIZE)
+            }}
             className="w-full rounded-lg border border-input bg-background py-2 ps-9 pe-3 text-sm"
           />
         </div>
@@ -75,24 +74,35 @@ export function DiagnosisSearch({
           !notes ? <p role="status">Loading diagnoses…</p> :
           search && !matches.length ? <p role="status">No matching diagnoses.</p> :
           <ul className="space-y-2">
-            {matches.map(({ note, patient, before, term, after }) => (
-              <li key={`${patient.id}/${note.visitId}`}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(patient.id, note.visitId)}
-                  className="w-full rounded-lg border border-border px-3 py-2.5 text-start hover:bg-accent/50"
-                >
-                  <span className="flex flex-wrap justify-between gap-1">
-                    <span className="font-medium" dir="auto">{patient.fullName}</span>
-                    <span className="text-xs font-semibold text-primary">{formatDate(note.dateStr)}</span>
-                  </span>
-                  <span className="mt-1 block break-words text-sm">
-                    {before}<mark className="rounded bg-amber-200 text-amber-950">{term}</mark>{after}
-                  </span>
-                </button>
-              </li>
-            ))}
+            {matches.slice(0, visibleCount).map(({ entry, highlights }) => {
+              const { note, patient } = entry.item
+              const excerpt = diagnosisExcerpt(entry.text, highlights)
+              return (
+                <li key={`${patient.id}/${note.visitId}`}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(patient.id, note.visitId)}
+                    className="w-full rounded-lg border border-border px-3 py-2.5 text-start hover:bg-accent/50"
+                  >
+                    <span className="flex flex-wrap justify-between gap-1">
+                      <span className="font-medium" dir="auto">{patient.fullName}</span>
+                      <span className="text-xs font-semibold text-primary">{formatDate(note.dateStr)}</span>
+                    </span>
+                    <span className="mt-1 block break-words text-sm">
+                      {excerpt.map((part, index) => part.highlight ? (
+                        <mark key={index} className="rounded bg-amber-200 text-amber-950">{part.text}</mark>
+                      ) : <span key={index}>{part.text}</span>)}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
           </ul>}
+        {visibleCount < matches.length && (
+          <Button variant="outline" onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}>
+            Show more matches ({matches.length - visibleCount})
+          </Button>
+        )}
       </div>
     </ScreenPanel>
   )

@@ -5,7 +5,6 @@ export type SearchablePatient = {
   fullName: string
   phones: string[]
   freeReExam?: boolean
-  investigationSummary?: string
 }
 
 const ARABIC_CHAR_MAP: Record<string, string> = {
@@ -29,7 +28,7 @@ export function normalizeSearch(value: string): string {
     .trim()
 }
 
-function levenshtein(a: string, b: string): number {
+export function levenshtein(a: string, b: string): number {
   if (a === b) return 0
   if (!a.length) return b.length
   if (!b.length) return a.length
@@ -116,21 +115,11 @@ export function patientMatchesStatus(
   return !patient.freeReExam
 }
 
-export function patientMatchesInvestigation(
-  patient: SearchablePatient,
-  investigationSummary: string
-): boolean {
-  const selected = investigationSummary.trim().toLowerCase()
-  if (!selected || selected === "all") return true
-  return (patient.investigationSummary || "").trim().toLowerCase() === selected
-}
-
 export function searchPatients<T extends SearchablePatient>(
   patients: T[],
   options: {
     query: string
     status: PatientStatusFilter
-    investigationSummary?: string
   }
 ): T[] {
   const query = options.query.trim()
@@ -138,7 +127,6 @@ export function searchPatients<T extends SearchablePatient>(
 
   const ranked = patients
     .filter((patient) => patientMatchesStatus(patient, options.status))
-    .filter((patient) => patientMatchesInvestigation(patient, options.investigationSummary || "all"))
     .map((patient) => {
       const fields = searchPhone ? patient.phones : [patient.fullName]
       const score = query ? bestSimilarityScore(query, fields) : 1

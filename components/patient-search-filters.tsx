@@ -8,9 +8,6 @@ type PatientSearchFiltersProps = {
   onQueryChange: (value: string) => void
   status: PatientStatusFilter
   onStatusChange: (value: PatientStatusFilter) => void
-  investigationSummary: string
-  onInvestigationSummaryChange: (value: string) => void
-  investigationSummaries: string[]
   compact?: boolean
   placeholder?: string
 }
@@ -23,9 +20,6 @@ export function PatientSearchFilters({
   onQueryChange,
   status,
   onStatusChange,
-  investigationSummary,
-  onInvestigationSummaryChange,
-  investigationSummaries,
   compact = false,
   placeholder = "Search by name or phone number...",
 }: PatientSearchFiltersProps) {
@@ -46,42 +40,21 @@ export function PatientSearchFilters({
         />
       </div>
 
-      <div className={`grid gap-2 ${compact ? "grid-cols-1" : "sm:grid-cols-2"}`}>
-        <label className="block">
-          <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Investigation
-          </span>
-          <select
-            value={investigationSummary}
-            onChange={(e) => onInvestigationSummaryChange(e.target.value)}
-            className={selectClass}
-            aria-label="Filter by investigation summary"
-          >
-            <option value="all">All investigations</option>
-            {investigationSummaries.map((summary) => (
-              <option key={summary} value={summary}>
-                {summary}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="block">
-          <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Free re-examination
-          </span>
-          <select
-            value={status}
-            onChange={(e) => onStatusChange(e.target.value as PatientStatusFilter)}
-            className={selectClass}
-            aria-label="Filter by free re-examination"
-          >
-            <option value="all">All patients</option>
-            <option value="free-reexam">Has free re-examination</option>
-            <option value="regular">No free re-examination</option>
-          </select>
-        </label>
-      </div>
+      <label className="block">
+        <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Free re-examination
+        </span>
+        <select
+          value={status}
+          onChange={(e) => onStatusChange(e.target.value as PatientStatusFilter)}
+          className={selectClass}
+          aria-label="Filter by free re-examination"
+        >
+          <option value="all">All patients</option>
+          <option value="free-reexam">Has free re-examination</option>
+          <option value="regular">No free re-examination</option>
+        </select>
+      </label>
     </div>
   )
 }

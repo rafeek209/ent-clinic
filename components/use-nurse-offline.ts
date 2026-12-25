@@ -16,7 +16,6 @@ import {
 } from "@/lib/nurse-offline"
 import { recordPatientVisit, subscribeClinicVisitDates } from "@/lib/visits"
 import { saveVisitPrescriptionPhotos } from "@/lib/visit-prescriptions"
-import { rememberInvestigationSummary } from "@/lib/investigation-summaries"
 
 export function useNurseOffline(uid: string | undefined) {
   const [directory, setDirectory] = useState<NurseDirectory | null>(null)
@@ -105,9 +104,6 @@ export function useNurseOffline(uid: string | undefined) {
             })))
             await saveVisitPrescriptionPhotos(visit.patientId, visit.attachToVisitId ?? visit.id, uid!, photos)
             await removePendingNurseVisit(visit.id)
-            if (profile?.investigationSummary) {
-              void rememberInvestigationSummary(profile.investigationSummary).catch(() => {})
-            }
           } catch (error) {
             console.error("Could not sync a nurse visit:", error)
             failed = true

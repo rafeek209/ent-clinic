@@ -36,10 +36,6 @@ import {
   searchPatients,
   type PatientStatusFilter,
 } from "@/lib/search"
-import {
-  subscribeInvestigationSummaries,
-  uniqueInvestigationSummaries,
-} from "@/lib/investigation-summaries"
 import { useAuth } from "@/lib/auth-context"
 import { LoginForm } from "@/components/login-form"
 
@@ -52,8 +48,6 @@ export function DoctorDashboard() {
   const [recordError, setRecordError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<PatientStatusFilter>("all")
-  const [investigationFilter, setInvestigationFilter] = useState("all")
-  const [savedSummaries, setSavedSummaries] = useState<string[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null)
   const [legacyOpen, setLegacyOpen] = useState(false)
@@ -114,12 +108,6 @@ export function DoctorDashboard() {
   }, [records])
 
   useEffect(() => {
-    if (!user || role !== "doctor") return
-    const unsubscribe = subscribeInvestigationSummaries(setSavedSummaries)
-    return () => unsubscribe()
-  }, [user, role])
-
-  useEffect(() => {
     if (!selectedId || !user || role !== "doctor") return
     const unsubscribeVisits = subscribePatientVisits(selectedId, setVisitHistory, () => {
       setHistoryError("Could not load visit history.")
@@ -157,23 +145,13 @@ export function DoctorDashboard() {
     return () => unsubscribe()
   }, [selectedId, selectedVisitId, selectedVisitDate, recordKey, user, role])
 
-  const investigationSummaries = useMemo(
-    () =>
-      uniqueInvestigationSummaries([
-        ...savedSummaries,
-        ...patients.map((patient) => patient.investigationSummary),
-      ]),
-    [savedSummaries, patients]
-  )
-
   const filtered = useMemo(
     () =>
       searchPatients(patients, {
         query,
         status: statusFilter,
-        investigationSummary: investigationFilter,
       }),
-    [patients, query, statusFilter, investigationFilter]
+    [patients, query, statusFilter]
   )
 
   const selectedPatient = patients.find((p) => p.id === selectedId) ?? null
@@ -595,9 +573,6 @@ export function DoctorDashboard() {
               onQueryChange={setQuery}
               status={statusFilter}
               onStatusChange={setStatusFilter}
-              investigationSummary={investigationFilter}
-              onInvestigationSummaryChange={setInvestigationFilter}
-              investigationSummaries={investigationSummaries}
               placeholder="Search by name or phone number..."
             />
             <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => setDiagnosisSearchOpen(true)}>
@@ -650,11 +625,6 @@ export function DoctorDashboard() {
                       <span className="min-w-0">
                         <span className="flex items-center gap-1.5 font-medium text-foreground text-sm">
                           <span dir="auto" className="truncate">{patient.fullName}</span>
-                          {patient.investigationSummary ? (
-                            <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                              {patient.investigationSummary}
-                            </span>
-                          ) : null}
                           {patient.freeReExam && (
                             <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-label="Free Re-Exam Approved" />
                           )}
@@ -696,11 +666,6 @@ export function DoctorDashboard() {
                     <div className="min-w-0 flex-1">
                       <h2 dir="auto" className="flex flex-wrap items-center gap-2 text-xl font-semibold text-foreground break-words">
                         <span>{selectedPatient.fullName}</span>
-                        {selectedPatient.investigationSummary ? (
-                          <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
-                            {selectedPatient.investigationSummary}
-                          </span>
-                        ) : null}
                       </h2>
                       <p dir="auto" className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
                         <span>Age {selectedPatient.age}</span>
@@ -808,7 +773,6 @@ export function DoctorDashboard() {
       <PatientFormDialog
         open={editDialogOpen}
         patient={selectedPatient}
-        investigationSummaries={investigationSummaries}
         onClose={() => setEditDialogOpen(false)}
         onSubmit={handleEditPatient}
       />
@@ -816,7 +780,6 @@ export function DoctorDashboard() {
       <PatientFormDialog
         open={addDialogOpen}
         patient={null}
-        investigationSummaries={investigationSummaries}
         onClose={() => setAddDialogOpen(false)}
         onSubmit={handleAddPatient}
       />
