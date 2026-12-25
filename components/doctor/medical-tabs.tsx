@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import {
   FlaskConical,
+  FileText,
   FileClock,
   Pill,
   Camera,
@@ -22,6 +23,7 @@ import { Button } from "@/components/ui/button"
 import { MultiImageUpload } from "@/components/doctor/multi-image-upload"
 import { PhotoSourceButtons } from "@/components/doctor/photo-source-buttons"
 import { ScreenPanel } from "@/components/screen-panel"
+import { VisitPrescriptionPhotos } from "@/components/doctor/visit-prescription-photos"
 import { CloudImage } from "@/components/doctor/cloud-image"
 import type { ImageGalleryField, MedicalRecord } from "@/lib/medical-records"
 import {
@@ -34,9 +36,10 @@ import {
 import { formatDate } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 
-type TabKey = "investigations" | "history" | "prescriptions" | "examinations" | "surgery"
+type TabKey = "diagnosis" | "investigations" | "history" | "prescriptions" | "examinations" | "surgery"
 
 const TABS: { key: TabKey; label: string; icon: typeof FlaskConical }[] = [
+  { key: "diagnosis", label: "Diagnosis", icon: FileText },
   { key: "investigations", label: "Investigations", icon: FlaskConical },
   { key: "history", label: "History", icon: FileClock },
   { key: "prescriptions", label: "Prescriptions", icon: Pill },
@@ -47,6 +50,8 @@ const TABS: { key: TabKey; label: string; icon: typeof FlaskConical }[] = [
 type MedicalTabsProps = {
   record: MedicalRecord
   patientName?: string
+  previousDiagnoses: { id: string; dateStr: string; diagnosis: string }[]
+  onOpenVisit: (visitId: string) => void
   onChange: (record: MedicalRecord) => void
   onSave: (record: MedicalRecord) => void
   onUploadImages: (field: ImageGalleryField, files: File[]) => void
@@ -63,6 +68,8 @@ type MedicalTabsProps = {
 export function MedicalTabs({
   record,
   patientName = "Patient",
+  previousDiagnoses,
+  onOpenVisit,
   onChange,
   onSave,
   onUploadImages,
@@ -75,7 +82,9 @@ export function MedicalTabs({
   uploadError = null,
   uploadingField = null,
 }: MedicalTabsProps) {
-  const [active, setActive] = useState<TabKey>("investigations")
+  const [active, setActive] = useState<TabKey>(record.visitId ? "diagnosis" : "investigations")
+  const [diagnosisSource, setDiagnosisSource] = useState("")
+  const sourceVisit = previousDiagnoses.find((visit) => visit.id === record.continuedFromVisitId)
 
   // Surgery tab state
   const todayStr = localIsoDate()
@@ -175,7 +184,7 @@ export function MedicalTabs({
   }
 
   return (
-    <div>
+    <fieldset disabled={isSaving || Boolean(uploadingField)} className="min-w-0">
       {/* Notifications / Errors */}
       {uploadError && (
         <div className="mb-4 flex items-center gap-2 rounded-lg bg-amber-500/10 p-3 text-sm text-amber-600 dark:text-amber-400 border border-amber-500/20">
@@ -193,7 +202,7 @@ export function MedicalTabs({
 
       {/* Tab triggers */}
       <div className="-mx-1 flex gap-1 overflow-x-auto border-b border-border px-1" role="tablist" aria-label="Medical record sections">
-        {TABS.map((tab) => {
+        {TABS.filter((tab) => record.visitId || tab.key !== "diagnosis").map((tab) => {
           const Icon = tab.icon
           const isActive = active === tab.key
           return (
@@ -216,6 +225,68 @@ export function MedicalTabs({
       </div>
 
       <div className="py-6">
+        {active === "diagnosis" && (
+          <div className="grid gap-4">
+            <label className="grid gap-2 text-sm font-medium">
+              Reason for visit
+              <textarea
+                rows={2}
+                value={record.visitReason}
+                onChange={(event) => onChange({ ...record, visitReason: event.target.value })}
+                className="w-full resize-y rounded-lg border border-input bg-background p-3 font-normal"
+              />
+            </label>
+            {previousDiagnoses.length > 0 && (
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="grid gap-2 text-sm font-medium">
+                  Previous diagnosis
+                  <select
+                    value={diagnosisSource}
+                    onChange={(event) => setDiagnosisSource(event.target.value)}
+                    className="rounded-lg border border-input bg-background px-3 py-2 font-normal"
+                  >
+                    <option value="">Select a visit</option>
+                    {previousDiagnoses.map((item) => (
+                      <option key={item.id} value={item.id}>{formatDate(item.dateStr)} · {item.diagnosis.trim().slice(0, 55)}</option>
+                    ))}
+                  </select>
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!diagnosisSource}
+                  onClick={() => {
+                    const previous = previousDiagnoses.find((item) => item.id === diagnosisSource)
+                    if (!previous) return
+                    if (record.diagnosis.trim() && !window.confirm("Replace the current diagnosis text with the selected visit's diagnosis?")) return
+                    onChange({ ...record, diagnosis: previous.diagnosis, continuedFromVisitId: previous.id })
+                  }}
+                >
+                  Continue diagnosis
+                </Button>
+              </div>
+            )}
+            {sourceVisit && (
+              <button
+                type="button"
+                className="justify-self-start text-xs text-primary underline underline-offset-2"
+                onClick={() => onOpenVisit(sourceVisit.id)}
+              >
+                View source visit from {formatDate(sourceVisit.dateStr)}
+              </button>
+            )}
+            <label className="grid gap-2 text-sm font-medium">
+              Diagnosis
+              <textarea
+                rows={10}
+                value={record.diagnosis}
+                onChange={(event) => onChange({ ...record, diagnosis: event.target.value })}
+                className="w-full resize-y rounded-lg border border-input bg-background p-3 font-normal leading-relaxed"
+              />
+            </label>
+          </div>
+        )}
+
         {active === "investigations" && (
           <div className="grid gap-6 lg:grid-cols-2">
             <div>
@@ -298,6 +369,7 @@ export function MedicalTabs({
                 Print
               </Button>
             </div>
+            {record.visitId && <VisitPrescriptionPhotos patientId={record.patientId} visitId={record.visitId} />}
           </div>
         )}
 
@@ -603,7 +675,7 @@ export function MedicalTabs({
           </Button>
         </div>
       )}
-    </div>
+    </fieldset>
   )
 }
 

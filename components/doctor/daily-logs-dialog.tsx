@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { X, Calendar, Users, Loader2, FileText, UserCheck, Trash2, AlertTriangle, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { fetchVisitsForDate, deletePatientVisit, type PatientVisit } from "@/lib/visits"
+import { fetchVisitsForDate, deleteLegacyVisitLog, type PatientVisit } from "@/lib/visits"
 import { formatDate } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import { searchByName } from "@/lib/search"
@@ -12,9 +12,10 @@ import { ScreenPanel } from "@/components/screen-panel"
 type DailyLogsDialogProps = {
   open: boolean
   onClose: () => void
+  onOpenVisit: (visit: PatientVisit) => void
 }
 
-export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
+export function DailyLogsDialog({ open, onClose, onOpenVisit }: DailyLogsDialogProps) {
   const todayStr = localIsoDate()
   const [selectedDate, setSelectedDate] = useState<string>(todayStr)
   const [visits, setVisits] = useState<PatientVisit[]>([])
@@ -57,7 +58,7 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
     if (!deletingVisit) return
     setIsDeleting(true)
     try {
-      await deletePatientVisit(deletingVisit.patientId, deletingVisit.id)
+      await deleteLegacyVisitLog(deletingVisit)
       setVisits((prev) => prev.filter((v) => v.id !== deletingVisit.id))
       setDeletingVisit(null)
       setDeleteError(null)
@@ -180,14 +181,19 @@ export function DailyLogsDialog({ open, onClose }: DailyLogsDialogProps) {
                         {new Date(visit.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingVisit(visit)}
-                      className="p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive rounded-md transition-colors"
-                      title="Delete log entry"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <Button type="button" variant="outline" size="sm" onClick={() => onOpenVisit(visit)}>
+                      Open visit
+                    </Button>
+                    {!visit.kind && (
+                      <button
+                        type="button"
+                        onClick={() => setDeletingVisit(visit)}
+                        className="p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive rounded-md transition-colors"
+                        title="Delete log entry"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

@@ -2,18 +2,16 @@ import {
   collection,
   onSnapshot,
   doc,
-  getDoc,
   getDocs,
-  setDoc,
-  addDoc,
+  updateDoc,
   deleteDoc,
   query,
   where,
-  Timestamp,
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 import { localIsoDate } from "@/lib/local-date"
-import { recordPatientVisit } from "@/lib/visits"
+import { patientVisits, recordPatientVisit, storedLastVisit, storedReExamWindow } from "@/lib/visits"
+import { isReExamAvailable, type ReExamWindow } from "@/lib/re-examinations"
 import { deleteClinicImagesForPatient } from "@/lib/cloud-images"
 import {
   normalizeInvestigationSummary,
@@ -29,6 +27,7 @@ export type Patient = {
   job: string
   lastVisit?: string // Stored as "YYYY-MM-DD" for form inputs, derived from Firestore Timestamp
   freeReExam?: boolean
+  reExamWindow?: ReExamWindow | null
   investigationSummary?: string
 }
 
@@ -44,33 +43,6 @@ export const emptyPatient: Omit<Patient, "id"> = {
 }
 
 const PATIENTS_COLLECTION = "patients"
-
-/**
- * Parses raw Firestore values (Timestamp, Date, string) for 'last visit' into "YYYY-MM-DD" string.
- */
-export function parseLastVisit(raw: unknown): string {
-  if (!raw) return localIsoDate()
-
-  if (
-    typeof raw === "object" &&
-    raw !== null &&
-    "toDate" in raw &&
-    typeof (raw as { toDate: () => Date }).toDate === "function"
-  ) {
-    const d = (raw as { toDate: () => Date }).toDate()
-    return localIsoDate(d)
-  }
-
-  if (raw instanceof Date) {
-    return localIsoDate(raw)
-  }
-
-  if (typeof raw === "string") {
-    return raw.slice(0, 10)
-  }
-
-  return localIsoDate()
-}
 
 /**
  * Formats a "YYYY-MM-DD" string or date into a readable format like "Aug 17, 2026".
@@ -97,13 +69,16 @@ export function formatDate(dateStr?: string): string {
  */
 export function subscribePatients(
   callback: (patients: Patient[]) => void,
-  onError?: (error: Error) => void
+  onError?: (error: Error) => void,
+  serverOnly = false,
 ) {
   const colRef = collection(db, PATIENTS_COLLECTION)
 
   return onSnapshot(
     colRef,
+    { includeMetadataChanges: serverOnly },
     (snapshot) => {
+      if (serverOnly && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) return
       if (snapshot.empty) {
         callback([])
         return
@@ -111,7 +86,7 @@ export function subscribePatients(
 
       const list: Patient[] = snapshot.docs.map((docSnap) => {
         const data = docSnap.data()
-        const rawLastVisit = data["last visit"] ?? data.lastVisit
+        const reExamWindow = storedReExamWindow(data)
 
         // Parse phones array (support legacy single string `phone` field)
         let parsedPhones: string[] = []
@@ -131,8 +106,9 @@ export function subscribePatients(
           address: data.address || "",
           phones: parsedPhones,
           job: data.job || "",
-          lastVisit: parseLastVisit(rawLastVisit),
-          freeReExam: Boolean(data.freeReExam),
+          lastVisit: storedLastVisit(data),
+          freeReExam: isReExamAvailable(reExamWindow, localIsoDate()),
+          reExamWindow,
           investigationSummary: normalizeInvestigationSummary(
             typeof data.investigationSummary === "string" ? data.investigationSummary : ""
           ),
@@ -150,68 +126,41 @@ export function subscribePatients(
   )
 }
 
-/**
- * Save a patient to Firestore, writing 'last visit' as a Firestore Timestamp and logging a visit history entry.
- */
+export function patientProfile(values: Omit<Patient, "id">) {
+  const phones = values.phones.map((phone) => phone.trim()).filter(Boolean)
+  return {
+    fullName: values.fullName,
+    age: values.age,
+    address: values.address,
+    phones: phones.length ? phones : ["N/A"],
+    job: values.job,
+    investigationSummary: normalizeInvestigationSummary(values.investigationSummary),
+  }
+}
+
 export async function savePatientToFirestore(
   values: Omit<Patient, "id">,
   id?: string
 ): Promise<string> {
-  const cleanPhones = values.phones.map((p) => p.trim()).filter(Boolean)
-
-  const payload: Record<string, unknown> = {
-    fullName: values.fullName,
-    age: values.age,
-    address: values.address,
-    phones: cleanPhones.length > 0 ? cleanPhones : ["N/A"],
-    job: values.job,
-    freeReExam: Boolean(values.freeReExam),
-    investigationSummary: normalizeInvestigationSummary(values.investigationSummary),
-  }
-
-  if (values.lastVisit) {
-    const [y, m, d] = values.lastVisit.split("-").map(Number)
-    if (y && m && d) {
-      payload["last visit"] = Timestamp.fromDate(new Date(y, m - 1, d))
-    }
-  }
-
-  let savedId = id
-  let previousLastVisit: string | null = null
-  if (savedId) {
-    const docRef = doc(db, PATIENTS_COLLECTION, savedId)
-    const existing = await getDoc(docRef)
-    if (existing.exists()) {
-      const data = existing.data()
-      previousLastVisit = parseLastVisit(data["last visit"] ?? data.lastVisit)
-    }
-    await setDoc(docRef, payload, { merge: true })
+  const profile = patientProfile(values)
+  const savedId = id ?? doc(collection(db, PATIENTS_COLLECTION)).id
+  if (id) {
+    await updateDoc(doc(db, PATIENTS_COLLECTION, id), profile)
   } else {
-    const docRef = await addDoc(collection(db, PATIENTS_COLLECTION), payload)
-    savedId = docRef.id
+    await recordPatientVisit({
+      patientId: savedId,
+      id: crypto.randomUUID(),
+      dateStr: values.lastVisit || localIsoDate(),
+      createdAt: new Date().toISOString(),
+      newPatient: profile,
+    })
   }
 
-  // Record a visit only for a new patient or a changed last-visit date.
-  const shouldRecordVisit =
-    Boolean(values.lastVisit && savedId) &&
-    (!id || previousLastVisit !== values.lastVisit)
-  if (shouldRecordVisit && savedId && values.lastVisit) {
-    try {
-      await recordPatientVisit(savedId, values.fullName, values.lastVisit)
-    } catch (err) {
-      console.error("Error logging visit history entry:", err)
-    }
+  if (profile.investigationSummary) {
+    void rememberInvestigationSummary(profile.investigationSummary).catch((error) => {
+      console.warn("Could not save the investigation summary to the clinic list:", error)
+    })
   }
-
-  const summary = normalizeInvestigationSummary(values.investigationSummary)
-  if (summary) {
-    try {
-      await rememberInvestigationSummary(summary)
-    } catch (err) {
-      console.error("Could not save the investigation summary to the clinic list:", err)
-    }
-  }
-
   return savedId
 }
 
@@ -229,7 +178,14 @@ async function deleteQueryDocs(
  * Delete a patient and the related visits, record, surgeries, and stored photos.
  */
 export async function deletePatientFromFirestore(id: string): Promise<void> {
-  await deleteQueryDocs(query(collection(db, PATIENTS_COLLECTION, id, "visits")))
+  const visits = await getDocs(patientVisits(id))
+  for (const visit of visits.docs) {
+    await deleteQueryDocs(query(collection(visit.ref, "prescriptionPhotos")))
+    await deleteDoc(doc(db, "medicalRecords", id, "visitRecords", visit.id))
+    await deleteDoc(doc(db, "medicalRecords", id, "visitDiagnoses", visit.id))
+    await deleteDoc(visit.ref)
+  }
+  await deleteQueryDocs(query(collection(db, PATIENTS_COLLECTION, id, "reExamGrants")))
 
   try {
     await deleteDoc(doc(db, "medicalRecords", id))

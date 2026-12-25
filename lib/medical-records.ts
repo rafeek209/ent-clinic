@@ -1,4 +1,4 @@
-import { doc, setDoc, onSnapshot } from "firebase/firestore"
+import { collection, collectionGroup, doc, onSnapshot, writeBatch } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 import {
   sanitizePersistedImageUrl,
@@ -18,6 +18,11 @@ export type RecordPhoto = {
 
 export type MedicalRecord = {
   patientId: string
+  visitId: string | null
+  visitDate?: string
+  visitReason: string
+  diagnosis: string
+  continuedFromVisitId: string | null
   labNotes: string
   xrayImageUrl: string | null
   xrayImages: RecordPhoto[]
@@ -65,13 +70,17 @@ function firstPhotoUrl(photos: RecordPhoto[]): string | null {
   return photos.find((photo) => photo.url)?.url || null
 }
 
-function parseMedicalRecord(patientId: string, data: Record<string, unknown>): MedicalRecord {
+function parseMedicalRecord(patientId: string, visitId: string | null, data: Record<string, unknown>): MedicalRecord {
   const xrayImages = parsePhotoList(data.xrayImages, data.xrayImageUrl)
   const historyImages = parsePhotoList(data.historyImages, data.historyImageUrl)
   const oldPrescriptionImages = parsePhotoList(data.oldPrescriptionImages, data.oldPrescriptionUrl)
 
   return {
     patientId,
+    visitId,
+    visitReason: (data.visitReason as string) ?? "",
+    diagnosis: (data.diagnosis as string) ?? "",
+    continuedFromVisitId: (data.continuedFromVisitId as string) ?? null,
     labNotes: (data.labNotes as string) ?? "",
     xrayImageUrl: firstPhotoUrl(xrayImages),
     xrayImages,
@@ -91,9 +100,13 @@ function parseMedicalRecord(patientId: string, data: Record<string, unknown>): M
   }
 }
 
-export function getDefaultMedicalRecord(patientId: string): MedicalRecord {
+export function getDefaultMedicalRecord(patientId: string, visitId: string | null): MedicalRecord {
   return {
     patientId,
+    visitId,
+    visitReason: "",
+    diagnosis: "",
+    continuedFromVisitId: null,
     labNotes: "",
     xrayImageUrl: null,
     xrayImages: [],
@@ -122,18 +135,20 @@ function serializePhotos(photos: RecordPhoto[]): RecordPhoto[] {
  */
 export function subscribeMedicalRecord(
   patientId: string,
-  callback: (record: MedicalRecord) => void,
+  visitId: string | null,
+  callback: (record: MedicalRecord | null) => void,
   onError?: (error: Error) => void
 ) {
-  const docRef = doc(db, COLLECTION_NAME, patientId)
+  const patientRecord = doc(db, COLLECTION_NAME, patientId)
+  const docRef = visitId ? doc(patientRecord, "visitRecords", visitId) : patientRecord
 
   return onSnapshot(
     docRef,
     (docSnap) => {
       if (docSnap.exists()) {
-        callback(parseMedicalRecord(patientId, docSnap.data() as Record<string, unknown>))
+        callback(parseMedicalRecord(patientId, visitId, docSnap.data()))
       } else {
-        callback(getDefaultMedicalRecord(patientId))
+        callback(visitId ? getDefaultMedicalRecord(patientId, visitId) : null)
       }
     },
     (err) => {
@@ -150,11 +165,18 @@ export async function saveMedicalRecordToFirestore(record: MedicalRecord): Promi
   const xrayImages = serializePhotos(record.xrayImages || [])
   const historyImages = serializePhotos(record.historyImages || [])
   const oldPrescriptionImages = serializePhotos(record.oldPrescriptionImages || [])
-  const docRef = doc(db, COLLECTION_NAME, record.patientId)
-  await setDoc(
+  const patientRecord = doc(db, COLLECTION_NAME, record.patientId)
+  const docRef = record.visitId ? doc(patientRecord, "visitRecords", record.visitId) : patientRecord
+  const batch = writeBatch(db)
+  batch.set(
     docRef,
     {
       patientId: record.patientId,
+      ...(record.visitId && {
+        visitReason: record.visitReason,
+        diagnosis: record.diagnosis,
+        continuedFromVisitId: record.continuedFromVisitId,
+      }),
       labNotes: record.labNotes || "",
       xrayImages,
       xrayImageUrl: firstPhotoUrl(xrayImages),
@@ -173,6 +195,45 @@ export async function saveMedicalRecordToFirestore(record: MedicalRecord): Promi
     },
     { merge: true }
   )
+  if (record.visitId) {
+    const diagnosisRef = doc(patientRecord, "visitDiagnoses", record.visitId)
+    if (record.diagnosis.trim() || record.visitReason.trim()) {
+      batch.set(diagnosisRef, {
+        patientId: record.patientId,
+        visitId: record.visitId,
+        dateStr: record.visitDate ?? "",
+        visitReason: record.visitReason,
+        diagnosis: record.diagnosis,
+      })
+    } else {
+      batch.delete(diagnosisRef)
+    }
+  }
+  await batch.commit()
+}
+
+export type VisitDiagnosis = Pick<MedicalRecord, "patientId" | "visitReason" | "diagnosis"> & {
+  visitId: string
+  dateStr: string
+}
+
+export function subscribeVisitDiagnoses(
+  patientId: string | null,
+  onChange: (diagnoses: VisitDiagnosis[]) => void,
+  onError: (error: Error) => void
+) {
+  const source = patientId
+    ? collection(db, COLLECTION_NAME, patientId, "visitDiagnoses")
+    : collectionGroup(db, "visitDiagnoses")
+  return onSnapshot(source, (snapshot) => {
+    onChange(snapshot.docs.map((entry) => ({
+      patientId: entry.ref.parent.parent!.id,
+      visitId: entry.id,
+      dateStr: entry.data().dateStr ?? "",
+      visitReason: entry.data().visitReason ?? "",
+      diagnosis: entry.data().diagnosis ?? "",
+    })))
+  }, onError)
 }
 
 /**

@@ -2,9 +2,8 @@
 
 import { useState } from "react"
 import { signInWithEmailAndPassword } from "firebase/auth"
-import { doc, setDoc } from "firebase/firestore"
-import { Lock, Mail, UserCheck, AlertCircle, Loader2 } from "lucide-react"
-import { auth, db } from "@/lib/firebase"
+import { Lock, Mail, AlertCircle, Loader2 } from "lucide-react"
+import { auth } from "@/lib/firebase"
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { ClinicBrand } from "@/components/clinic-brand"
@@ -14,12 +13,10 @@ export function LoginForm() {
   const [password, setPassword] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
-    setSuccessMsg(null)
 
     if (!email || !password) {
       setError("Please fill in all fields.")
@@ -29,37 +26,7 @@ export function LoginForm() {
     setLoading(true)
 
     try {
-      const userCredential = await signInWithEmailAndPassword(auth, email, password)
-      const user = userCredential.user
-
-      // Initialize Firestore user profile doc if email indicates doctor/nurse role
-      try {
-        if (email.toLowerCase().includes("fady") || email.toLowerCase().includes("doctor")) {
-          await setDoc(
-            doc(db, "users", user.uid),
-            {
-              email: user.email,
-              role: "doctor",
-              updatedAt: new Date().toISOString(),
-            },
-            { merge: true }
-          )
-        } else if (email.toLowerCase().includes("nurse")) {
-          await setDoc(
-            doc(db, "users", user.uid),
-            {
-              email: user.email,
-              role: "nurse",
-              updatedAt: new Date().toISOString(),
-            },
-            { merge: true }
-          )
-        }
-      } catch (profileError) {
-        console.error("Signed in, but could not update the clinic user profile:", profileError)
-      }
-
-      setSuccessMsg("Logged in successfully!")
+      await signInWithEmailAndPassword(auth, email, password)
     } catch (err: unknown) {
       const firebaseError = err as { code?: string; message?: string }
       console.error("Auth error:", firebaseError)
@@ -99,13 +66,6 @@ export function LoginForm() {
             <div className="mb-4 flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive border border-destructive/20">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
-            </div>
-          )}
-
-          {successMsg && (
-            <div className="mb-4 flex items-center gap-2 rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              <UserCheck className="h-4 w-4 shrink-0" />
-              <span>{successMsg}</span>
             </div>
           )}
 

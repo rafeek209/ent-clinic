@@ -8,11 +8,12 @@ import { ScreenPanel } from "@/components/screen-panel"
 
 type PatientTableProps = {
   patients: Patient[]
-  onEdit: (patient: Patient) => void
+  onEdit?: (patient: Patient) => void
+  onNewVisit: (patient: Patient) => void
   onDelete?: (patient: Patient) => void
 }
 
-export function PatientTable({ patients, onEdit, onDelete }: PatientTableProps) {
+export function PatientTable({ patients, onEdit, onDelete, onNewVisit }: PatientTableProps) {
   const [deleteTarget, setDeleteTarget] = useState<Patient | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -104,15 +105,20 @@ export function PatientTable({ patients, onEdit, onDelete }: PatientTableProps) 
                 </td>
                 <td className="px-6 py-4 text-right">
                   <div className="flex items-center justify-end gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => onEdit(patient)}
-                      aria-label={`Edit ${patient.fullName}`}
-                    >
-                      <Pencil className="size-3.5" />
-                      Edit
+                    <Button size="sm" onClick={() => onNewVisit(patient)} aria-label={`New visit for ${patient.fullName}`}>
+                      New visit
                     </Button>
+                    {onEdit && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => onEdit(patient)}
+                        aria-label={`Edit ${patient.fullName}`}
+                      >
+                        <Pencil className="size-3.5" />
+                        Edit
+                      </Button>
+                    )}
                     {onDelete && (
                       <Button
                         variant="outline"
@@ -165,15 +171,20 @@ export function PatientTable({ patients, onEdit, onDelete }: PatientTableProps) 
                 </div>
               </div>
               <div className="flex flex-col gap-2 shrink-0">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onEdit(patient)}
-                  aria-label={`Edit ${patient.fullName}`}
-                >
-                  <Pencil className="size-3.5" />
-                  Edit
+                <Button size="sm" onClick={() => onNewVisit(patient)} aria-label={`New visit for ${patient.fullName}`}>
+                  New visit
                 </Button>
+                {onEdit && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onEdit(patient)}
+                    aria-label={`Edit ${patient.fullName}`}
+                  >
+                    <Pencil className="size-3.5" />
+                    Edit
+                  </Button>
+                )}
                 {onDelete && (
                   <Button
                     variant="outline"

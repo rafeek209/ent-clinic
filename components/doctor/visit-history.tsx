@@ -1,0 +1,61 @@
+import { ChevronRight, FileClock } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { formatDate } from "@/lib/patients"
+import type { VisitDiagnosis } from "@/lib/medical-records"
+import type { PatientVisit } from "@/lib/visits"
+
+export function VisitHistory({
+  visits,
+  notes,
+  onSelect,
+  onOpenLegacy,
+}: {
+  visits: PatientVisit[] | null
+  notes: VisitDiagnosis[]
+  onSelect: (visitId: string) => void
+  onOpenLegacy?: () => void
+}) {
+  const notesById = new Map(notes.map((note) => [note.visitId, note]))
+  return (
+    <section aria-labelledby="visit-history-title" className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="visit-history-title" className="text-lg font-semibold">Visit history</h3>
+        {onOpenLegacy && (
+          <Button variant="outline" size="sm" onClick={onOpenLegacy}>
+            <FileClock className="size-4" /> Legacy notes
+          </Button>
+        )}
+      </div>
+      {visits === null ? <p role="status" className="text-sm text-muted-foreground">Loading visits…</p> :
+        !visits.length ? <p className="border border-dashed border-border rounded-lg p-4 text-sm text-muted-foreground">No recorded visits.</p> :
+        <ul className="space-y-2">
+          {visits.map((visit) => {
+            const note = notesById.get(visit.id)
+            return (
+              <li key={visit.id}>
+                <button
+                  type="button"
+                  onClick={() => onSelect(visit.id)}
+                  className="flex w-full items-start justify-between gap-3 rounded-lg border border-border bg-card p-4 text-start hover:bg-accent/50"
+                >
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">{formatDate(visit.dateStr)}</span>
+                      {visit.kind === "free-reexam" && (
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Free re-examination</span>
+                      )}
+                    </span>
+                    {note?.visitReason && <span className="mt-1 block break-words text-sm" dir="auto">{note.visitReason}</span>}
+                    <span className="mt-1 line-clamp-2 break-words whitespace-pre-line text-sm text-muted-foreground" dir="auto">
+                      {note?.diagnosis || "No diagnosis recorded"}
+                    </span>
+                  </span>
+                  <ChevronRight aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                </button>
+              </li>
+            )
+          })}
+        </ul>}
+    </section>
+  )
+}

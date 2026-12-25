@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { emptyPatient, type Patient } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import { normalizeInvestigationSummary } from "@/lib/investigation-summaries"
+import { NursePrescriptionInput } from "@/components/nurse-prescription-input"
 import { ScreenPanel } from "@/components/screen-panel"
 
 type PatientFormDialogProps = {
@@ -13,24 +14,28 @@ type PatientFormDialogProps = {
   /** When provided, the dialog is in "edit" mode and pre-fills the form. */
   patient: Patient | null
   investigationSummaries?: string[]
+  allowPrescriptionPhotos?: boolean
   onClose: () => void
-  onSubmit: (values: Omit<Patient, "id">, id?: string) => Promise<void> | void
+  onSubmit: (values: Omit<Patient, "id">, id?: string, photos?: File[]) => Promise<void> | void
 }
 
 export function PatientFormDialog({
   open,
   patient,
   investigationSummaries = [],
+  allowPrescriptionPhotos = false,
   onClose,
   onSubmit,
 }: PatientFormDialogProps) {
   const [values, setValues] = useState<Omit<Patient, "id">>(emptyPatient)
+  const [photos, setPhotos] = useState<File[]>([])
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // Sync form values whenever the dialog opens for a new/edited patient.
   useEffect(() => {
     if (open) {
+      setPhotos([])
       setError(null)
       setIsSaving(false)
       const today = localIsoDate()
@@ -116,11 +121,12 @@ export function PatientFormDialog({
           address,
           investigationSummary: normalizeInvestigationSummary(values.investigationSummary),
         },
-        patient?.id
+        patient?.id,
+        photos,
       )
     } catch (err: unknown) {
       console.error("Save patient error:", err)
-      setError("Failed to save patient to Firestore. Please try again.")
+      setError(err instanceof Error ? err.message : "Could not save this patient. Please try again.")
     } finally {
       setIsSaving(false)
     }
@@ -244,20 +250,23 @@ export function PatientFormDialog({
             </div>
 
             {/* Last Visit Date */}
-            <div className="sm:col-span-2">
-              <label htmlFor="lastVisit" className="mb-1.5 block text-sm font-medium text-foreground">
-                Last Visit Date
-              </label>
-              <input
-                id="lastVisit"
-                type="date"
-                required
-                disabled={isSaving}
-                value={values.lastVisit || ""}
-                onChange={(e) => handleChange("lastVisit", e.target.value)}
-                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-50"
-              />
-            </div>
+            {!isEditing && (
+              <div className="sm:col-span-2">
+                <label htmlFor="lastVisit" className="mb-1.5 block text-sm font-medium text-foreground">
+                  First visit date
+                </label>
+                <input
+                  id="lastVisit"
+                  type="date"
+                  max={localIsoDate()}
+                  required
+                  disabled={isSaving}
+                  value={values.lastVisit || ""}
+                  onChange={(e) => handleChange("lastVisit", e.target.value)}
+                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-50"
+                />
+              </div>
+            )}
 
             {/* Multiple Phone Numbers */}
             <div className="sm:col-span-2 space-y-2">
@@ -301,21 +310,11 @@ export function PatientFormDialog({
               </Button>
             </div>
 
-            {/* Free Re-Exam Checkbox */}
-            <div className="sm:col-span-2 pt-2 border-t border-border">
-              <label className="flex items-center gap-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  disabled={isSaving}
-                  checked={Boolean(values.freeReExam)}
-                  onChange={(e) => handleChange("freeReExam", e.target.checked)}
-                  className="h-4 w-4 rounded border-input text-primary focus:ring-primary"
-                />
-                <span className="text-sm font-medium text-foreground">
-                  Free re-examination approved
-                </span>
-              </label>
-            </div>
+            {allowPrescriptionPhotos && !isEditing && (
+              <div className="sm:col-span-2">
+                <NursePrescriptionInput photos={photos} onChange={setPhotos} disabled={isSaving} />
+              </div>
+            )}
           </div>
 
           <div className="mt-6 flex flex-col-reverse gap-3 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-end">
@@ -326,7 +325,7 @@ export function PatientFormDialog({
               {isSaving ? (
                 <>
                   <Loader2 className="mr-2 size-4 animate-spin" />
-                  Saving to Firestore...
+                  Saving…
                 </>
               ) : isEditing ? (
                 "Save Changes"

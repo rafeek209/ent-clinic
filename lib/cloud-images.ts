@@ -201,6 +201,21 @@ async function compressImageForCloud(file: File): Promise<{ blob: Blob; contentT
   }
 }
 
+export async function preparePrescriptionPhoto(file: File): Promise<Blob> {
+  const prepared = await compressImageForCloud(file)
+  if (prepared.blob.size <= TARGET_MAX_BYTES) return prepared.blob
+
+  const decoded = await decodeImage(prepared.blob)
+  try {
+    const smaller = drawScaledImage(decoded, 1000)
+    const jpeg = await canvasToJpeg(smaller, 0.7)
+    if (jpeg.size > TARGET_MAX_BYTES) throw new Error("Use a smaller prescription photo.")
+    return jpeg
+  } finally {
+    decoded.close()
+  }
+}
+
 async function uploadImageToFirestore(
   patientId: string,
   blob: Blob,

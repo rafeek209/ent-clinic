@@ -1,0 +1,93 @@
+"use client"
+
+import { useState } from "react"
+import { X } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { ScreenPanel } from "@/components/screen-panel"
+import { NursePrescriptionInput } from "@/components/nurse-prescription-input"
+import { formatDate, type Patient } from "@/lib/patients"
+import { localIsoDate } from "@/lib/local-date"
+import type { PatientVisit } from "@/lib/visits"
+
+export function NurseVisitDialog({
+  patient,
+  visits,
+  onSave,
+  onClose,
+}: {
+  patient: Patient
+  visits: PatientVisit[]
+  onSave: (photos: File[], existingVisitId?: string) => Promise<void>
+  onClose: () => void
+}) {
+  const [existingVisitId, setExistingVisitId] = useState("")
+  const [photos, setPhotos] = useState<File[]>([])
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave(photos, existingVisitId || undefined)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save this visit.")
+      setSaving(false)
+    }
+  }
+
+  return (
+    <ScreenPanel labelledBy="new-visit-title" onClose={onClose} closeDisabled={saving}>
+      <header className="flex items-start justify-between gap-3 border-b border-border p-4">
+        <div>
+          <h2 id="new-visit-title" className="text-lg font-semibold">{existingVisitId ? "Add prescription photos" : "New visit"}</h2>
+          <p className="text-sm text-muted-foreground" dir="auto">{patient.fullName} · {formatDate(localIsoDate())}</p>
+        </div>
+        <Button type="button" variant="ghost" size="icon" aria-label="Close" disabled={saving} onClick={onClose}>
+          <X className="size-5" />
+        </Button>
+      </header>
+      <form onSubmit={save} className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {patient.freeReExam && !existingVisitId && (
+          <p className="text-sm text-primary">
+            Eligible for a free re-examination through {formatDate(patient.reExamWindow?.expiresOn)}. Eligibility is confirmed when the visit syncs.
+          </p>
+        )}
+        {visits.length > 0 && (
+          <details className="rounded-lg border border-border p-3 text-sm">
+            <summary className="cursor-pointer font-medium">Add photos to a previous visit</summary>
+            <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto text-muted-foreground">
+              {visits.map((visit) => (
+                <li key={visit.id}>
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="radio" name="photo-visit" value={visit.id}
+                      checked={existingVisitId === visit.id} disabled={saving}
+                      onChange={() => setExistingVisitId(visit.id)}
+                    />
+                    {formatDate(visit.dateStr)}{visit.createdAt && ` · ${new Date(visit.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`}
+                    {visit.kind === "free-reexam" ? " · Free re-examination" : ""}
+                  </label>
+                </li>
+              ))}
+            </ul>
+            {existingVisitId && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setExistingVisitId("")} disabled={saving}>
+                Switch to new visit
+              </Button>
+            )}
+          </details>
+        )}
+        <NursePrescriptionInput photos={photos} onChange={setPhotos} disabled={saving} />
+        <div className="mt-auto flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button type="submit" disabled={saving || Boolean(existingVisitId && !photos.length)}>
+            {saving ? "Saving…" : existingVisitId ? "Save photos" : "Record visit"}
+          </Button>
+        </div>
+      </form>
+    </ScreenPanel>
+  )
+}

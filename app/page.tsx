@@ -24,7 +24,7 @@ export default function Page() {
   if (roleError) {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-background p-6 text-center">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Clinic database unavailable</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Clinic access unavailable</h1>
         <p className="max-w-md text-sm text-muted-foreground">{roleError}</p>
         <button
           type="button"

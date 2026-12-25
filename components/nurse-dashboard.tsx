@@ -1,8 +1,12 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { LogOut, Plus, Loader2 } from "lucide-react"
+import { LogOut, Plus, Loader2, Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { NurseVisitDialog } from "@/components/nurse-visit-dialog"
+import { useNurseOffline } from "@/components/use-nurse-offline"
+import { localIsoDate } from "@/lib/local-date"
+import { isReExamAvailable } from "@/lib/re-examinations"
 import { PatientTable } from "@/components/patient-table"
 import { PatientFormDialog } from "@/components/patient-form-dialog"
 import { ThemeToggle } from "@/components/theme-toggle"
@@ -10,7 +14,6 @@ import { ClinicBrand } from "@/components/clinic-brand"
 import { PatientSearchFilters } from "@/components/patient-search-filters"
 import {
   type Patient,
-  subscribePatients,
   savePatientToFirestore,
   deletePatientFromFirestore,
 } from "@/lib/patients"
@@ -24,14 +27,17 @@ import {
 } from "@/lib/investigation-summaries"
 import { useAuth } from "@/lib/auth-context"
 import { LoginForm } from "@/components/login-form"
-import Link from "next/link"
+
+type InstallPrompt = Event & {
+  prompt: () => Promise<void>
+}
 
 export function NurseDashboard() {
-  // 1. Call all React Hooks at the very top level before any conditional returns
   const { user, role, loading: authLoading, logout } = useAuth()
-  const [patients, setPatients] = useState<Patient[]>([])
-  const [loadingPatients, setLoadingPatients] = useState(true)
-  const [patientsError, setPatientsError] = useState<string | null>(null)
+  const offline = useNurseOffline(user?.uid)
+  const [visitPatient, setVisitPatient] = useState<Patient | null>(null)
+  const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null)
+  const [shellReady, setShellReady] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState<PatientStatusFilter>("all")
   const [investigationFilter, setInvestigationFilter] = useState("all")
@@ -39,26 +45,63 @@ export function NurseDashboard() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingPatient, setEditingPatient] = useState<Patient | null>(null)
 
-  // Subscribe to real-time Firestore patient updates
   useEffect(() => {
-    if (!user) return
-
-    setLoadingPatients(true)
-    setPatientsError(null)
-    const unsubscribe = subscribePatients(
-      (updatedPatients) => {
-        setPatients(updatedPatients)
-        setPatientsError(null)
-        setLoadingPatients(false)
-      },
-      () => {
-        setPatientsError("Could not load patients from the clinic database.")
-        setLoadingPatients(false)
+    if (!user || !("serviceWorker" in navigator)) return
+    let active = true
+    async function prepareApp() {
+      if (!navigator.onLine) return
+      try {
+        await navigator.serviceWorker.register("/clinic-sw.js", { updateViaCache: "none" })
+        const registration = await navigator.serviceWorker.ready
+        if (!active) return
+        const channel = new MessageChannel()
+        channel.port1.onmessage = (event) => {
+          if (active) setShellReady(Boolean(event.data))
+          channel.port1.close()
+        }
+        const assets = performance.getEntriesByType("resource").map((entry) => entry.name)
+          .filter((name) => name.startsWith(`${location.origin}/_next/static/`))
+        registration.active?.postMessage({ type: "prepare-nurse-shell", assets }, [channel.port2])
+      } catch (error) {
+        console.error("Could not set up the installable clinic app:", error)
       }
-    )
+    }
 
-    return () => unsubscribe()
+    function handleInstall(event: Event) {
+      event.preventDefault()
+      setInstallPrompt(event as InstallPrompt)
+    }
+
+    void prepareApp()
+    window.addEventListener("online", prepareApp)
+    window.addEventListener("beforeinstallprompt", handleInstall)
+    return () => {
+      active = false
+      window.removeEventListener("online", prepareApp)
+      window.removeEventListener("beforeinstallprompt", handleInstall)
+    }
   }, [user])
+
+  const today = localIsoDate()
+  const pendingPatients = new Set(offline.pending.map((visit) => visit.patientId))
+  const patients = useMemo(() => {
+    const result = new Map((offline.directory?.patients ?? []).map((patient) => [
+      patient.id, { ...patient, freeReExam: isReExamAvailable(patient.reExamWindow ?? null, today) },
+    ]))
+    for (const visit of offline.pending) {
+      if (visit.attachToVisitId) continue
+      const patient = result.get(visit.patientId) ?? (visit.newPatient && {
+        ...visit.newPatient, id: visit.patientId,
+      })
+      if (!patient) continue
+      result.set(patient.id, {
+        ...patient,
+        lastVisit: !patient.lastVisit || patient.lastVisit < visit.dateStr ? visit.dateStr : patient.lastVisit,
+        freeReExam: false,
+      })
+    }
+    return [...result.values()]
+  }, [offline.directory, offline.pending, today])
 
   useEffect(() => {
     if (!user) return
@@ -98,17 +141,19 @@ export function NurseDashboard() {
     return <LoginForm />
   }
 
-  // 3. Event handlers and main render logic
-  async function handleSavePatient(values: Omit<Patient, "id">, id?: string) {
-    await savePatientToFirestore(values, id)
+  async function handleSavePatient(values: Omit<Patient, "id">, id?: string, photos: File[] = []) {
+    if (id) await savePatientToFirestore(values, id)
+    else await offline.queueVisit(values, photos)
     closeDialog()
   }
 
   async function handleDeletePatient(patient: Patient) {
+    if (pendingPatients.has(patient.id)) throw new Error("Wait for pending visits to sync before deleting this patient.")
     await deletePatientFromFirestore(patient.id)
   }
 
   function handleEditPatient(patient: Patient) {
+    if (pendingPatients.has(patient.id)) return
     setEditingPatient(patient)
     setDialogOpen(true)
   }
@@ -154,12 +199,13 @@ export function NurseDashboard() {
             <div className="sm:hidden">
               <ThemeToggle />
             </div>
-            {role === "doctor" && (
-              <Link href="/doctor">
-                <Button variant="outline" size="sm" className="hidden sm:inline-flex">
-                  Doctor View
-                </Button>
-              </Link>
+            {installPrompt && (
+              <Button variant="outline" size="sm" onClick={async () => {
+                await installPrompt.prompt()
+                setInstallPrompt(null)
+              }}>
+                <Download className="size-4" /> Install app
+              </Button>
             )}
             <Button variant="outline" size="sm" onClick={handleLogout}>
               <LogOut className="size-4" />
@@ -196,38 +242,43 @@ export function NurseDashboard() {
             {filteredPatients.length} patient{filteredPatients.length === 1 ? "" : "s"}
             {searchTerm || investigationFilter !== "all" || statusFilter !== "all" ? " found" : ""}
           </p>
-          <span
-            className={`flex items-center gap-1.5 text-xs font-medium ${
-              patientsError
-                ? "text-destructive"
-                : "text-emerald-600 dark:text-emerald-400"
-            }`}
-          >
-            <span
-              className={`size-2 rounded-full ${
-                patientsError ? "bg-destructive" : "bg-emerald-500 animate-pulse"
-              }`}
-            />
-            {patientsError ? "Database unavailable" : "Firestore Connected"}
+          <span role="status" className="text-xs font-medium text-muted-foreground">
+            {!offline.online ? "Offline" : offline.connected ? (shellReady && offline.directory ? "Offline access ready" : "Connected") : "Connecting…"}
           </span>
         </div>
 
-        {/* Patient list */}
-        {loadingPatients ? (
-          <div className="flex h-64 w-full items-center justify-center rounded-xl border border-border bg-card">
-            <Loader2 className="h-6 w-6 animate-spin text-primary" />
-            <span className="ml-2 text-sm text-muted-foreground">Loading patients from Firestore...</span>
+        {offline.pending.length > 0 && (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3 text-sm">
+            <span role="status">
+              {offline.pending.length} pending {offline.pending.length === 1 ? "sync item" : "sync items"}
+              {offline.syncError && " · Sync will retry automatically"}
+            </span>
+            {offline.online && (
+              <Button variant="outline" size="sm" onClick={offline.sync}>Sync now</Button>
+            )}
           </div>
-        ) : patientsError ? (
-          <div className="flex h-64 w-full items-center justify-center rounded-xl border border-destructive/30 bg-card px-6 text-center">
-            <p className="text-sm text-destructive">{patientsError}</p>
+        )}
+        {offline.storageError && (
+          <p role="alert" className="mb-3 text-sm text-destructive">Could not access offline storage on this device.</p>
+        )}
+
+        {offline.loading && !patients.length ? (
+          <div className="flex h-64 w-full items-center justify-center rounded-xl border border-border bg-card">
+            <Loader2 className="size-6 animate-spin text-primary" />
+            <span className="ml-2 text-sm text-muted-foreground">Loading patients…</span>
           </div>
         ) : (
-          <PatientTable
-            patients={filteredPatients}
-            onEdit={handleEditPatient}
-            onDelete={handleDeletePatient}
-          />
+          <>
+            {!offline.directory && !offline.online && (
+              <p className="mb-3 text-sm text-muted-foreground">Connect once to download the clinic's patient directory.</p>
+            )}
+            <PatientTable
+              patients={filteredPatients}
+              onNewVisit={setVisitPatient}
+              onEdit={offline.online && offline.connected ? handleEditPatient : undefined}
+              onDelete={offline.online && offline.connected ? handleDeletePatient : undefined}
+            />
+          </>
         )}
       </main>
 
@@ -237,7 +288,23 @@ export function NurseDashboard() {
         investigationSummaries={investigationSummaries}
         onClose={closeDialog}
         onSubmit={handleSavePatient}
+        allowPrescriptionPhotos
       />
+      {visitPatient && (
+        <NurseVisitDialog
+          patient={visitPatient}
+          visits={[...new Map([
+            ...offline.pending.filter((visit) => !visit.attachToVisitId),
+            ...(offline.directory?.visits ?? []),
+          ].filter((visit) => visit.patientId === visitPatient.id).map((visit) => [visit.id, visit])).values()]
+            .sort((a, b) => b.dateStr.localeCompare(a.dateStr) || b.createdAt.localeCompare(a.createdAt))}
+          onClose={() => setVisitPatient(null)}
+          onSave={async (photos, existingVisitId) => {
+            await offline.queueVisit(visitPatient, photos, existingVisitId)
+            setVisitPatient(null)
+          }}
+        />
+      )}
     </div>
   )
 }

@@ -34,22 +34,8 @@ service cloud.firestore {
         );
     }
 
-    function emailLooksLikeDoctor() {
-      return request.auth.token.email.matches('(?i).*fady.*')
-        || request.auth.token.email.matches('(?i).*doctor.*');
-    }
-
     match /users/{userId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated()
-        && request.auth.uid == userId
-        && (
-          (emailLooksLikeDoctor() && request.resource.data.role == 'doctor')
-          || (!emailLooksLikeDoctor() && request.resource.data.role == 'nurse')
-        );
-      allow update: if isAuthenticated()
-        && request.auth.uid == userId
-        && request.resource.data.role == resource.data.role;
+      allow get: if isAuthenticated() && request.auth.uid == userId;
     }
 
     match /patients/{patientId} {
@@ -57,11 +43,34 @@ service cloud.firestore {
 
       match /visits/{visitId} {
         allow read, create, update, delete: if isClinicStaff();
+
+        match /prescriptionPhotos/{photoId} {
+          allow read, delete: if isClinicStaff();
+          allow create: if isNurse()
+            && exists(/databases/$(database)/documents/patients/$(patientId)/visits/$(visitId))
+            && request.resource.data.keys().hasOnly(['uploadedBy', 'bytes'])
+            && request.resource.data.uploadedBy == request.auth.uid
+            && request.resource.data.bytes is bytes
+            && request.resource.data.bytes.size() > 0
+            && request.resource.data.bytes.size() <= 900000;
+          allow update: if isNurse()
+            && resource.data.uploadedBy == request.auth.uid
+            && request.resource.data == resource.data;
+        }
+      }
+
+      match /reExamGrants/{grantId} {
+        allow read, delete: if isClinicStaff();
+        allow create: if isDoctor();
       }
     }
 
     match /{path=**}/visits/{visitId} {
       allow read: if isClinicStaff();
+    }
+
+    match /{path=**}/visitDiagnoses/{visitId} {
+      allow read: if isDoctor();
     }
 
     match /medicalRecords/{recordId} {

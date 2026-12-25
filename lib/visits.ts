@@ -1,79 +1,221 @@
 import {
   collection,
-  addDoc,
   collectionGroup,
-  query,
-  where,
-  getDocs,
-  Timestamp,
-  doc,
   deleteDoc,
+  doc,
+  getDocFromServer,
+  getDocs,
+  getDocsFromServer,
+  onSnapshot,
+  query,
+  runTransaction,
+  Timestamp,
+  where,
+  type DocumentData,
+  type QueryDocumentSnapshot,
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
+import {
+  applyReExamEvent,
+  compareReExamEvents,
+  openReExamWindow,
+  type ReExamEvent,
+  type ReExamWindow,
+  type VisitKind,
+} from "@/lib/re-examinations"
 
 export type PatientVisit = {
   id: string
   patientId: string
   patientName: string
-  dateStr: string // "YYYY-MM-DD"
-  createdAt: string
-}
-
-/**
- * Record a permanent visit entry in the patient's 'visits' subcollection (patients/{patientId}/visits).
- */
-export async function recordPatientVisit(
-  patientId: string,
-  patientName: string,
   dateStr: string
-): Promise<string> {
-  const [y, m, d] = dateStr.split("-").map(Number)
-  const visitDate = y && m && d ? new Date(y, m - 1, d) : new Date()
-
-  const subColRef = collection(db, "patients", patientId, "visits")
-  const docRef = await addDoc(subColRef, {
-    patientId,
-    patientName,
-    dateStr,
-    date: Timestamp.fromDate(visitDate),
-    createdAt: new Date().toISOString(),
-  })
-
-  return docRef.id
+  createdAt: string
+  kind?: VisitKind
 }
 
-/**
- * Fetch all visits across ALL patients for a specific date ("YYYY-MM-DD")
- * using a Firestore collectionGroup query.
- */
-export async function fetchVisitsForDate(dateStr: string): Promise<PatientVisit[]> {
-  try {
-    const visitsRef = collectionGroup(db, "visits")
-    const q = query(visitsRef, where("dateStr", "==", dateStr))
-    const querySnapshot = await getDocs(q)
+export function patientVisits(patientId: string) {
+  return collection(db, "patients", patientId, "visits")
+}
 
-    const visits: PatientVisit[] = querySnapshot.docs.map((docSnap) => {
-      const data = docSnap.data()
-      return {
-        id: docSnap.id,
-        patientId: data.patientId || "",
-        patientName: data.patientName || "Unknown Patient",
-        dateStr: data.dateStr || dateStr,
-        createdAt: data.createdAt || new Date().toISOString(),
-      }
-    })
-
-    return visits
-  } catch (err) {
-    console.error("Error querying collectionGroup 'visits':", err)
-    throw err instanceof Error ? err : new Error("Could not load visit logs.")
+function parseVisit(snapshot: QueryDocumentSnapshot): PatientVisit {
+  const data = snapshot.data()
+  return {
+    id: snapshot.id,
+    patientId: snapshot.ref.parent.parent!.id,
+    patientName: data.patientName || "Unknown patient",
+    dateStr: data.dateStr || "",
+    createdAt: data.createdAt || "",
+    kind: data.kind === "regular" || data.kind === "free-reexam" ? data.kind : undefined,
   }
 }
 
-/**
- * Delete a visit entry from a patient's 'visits' subcollection.
- */
-export async function deletePatientVisit(patientId: string, visitId: string): Promise<void> {
-  const docRef = doc(db, "patients", patientId, "visits", visitId)
-  await deleteDoc(docRef)
+export function storedLastVisit(data: DocumentData): string | undefined {
+  if (typeof data.lastVisitDate === "string") return data.lastVisitDate
+  const legacy = data["last visit"] ?? data.lastVisit
+  if (typeof legacy === "string") return legacy.slice(0, 10)
+  if (legacy instanceof Timestamp) {
+    const date = legacy.toDate()
+    return [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, "0"),
+      String(date.getDate()).padStart(2, "0"),
+    ].join("-")
+  }
+}
+
+export function storedReExamWindow(data: DocumentData): ReExamWindow | null {
+  if (data.reExamWindow !== undefined) return data.reExamWindow
+  const lastVisit = storedLastVisit(data)
+  return data.freeReExam && lastVisit ? openReExamWindow(lastVisit) : null
+}
+
+type RecordEncounter = {
+  patientId: string
+  id: string
+  dateStr: string
+  createdAt: string
+  newPatient?: DocumentData
+}
+
+export async function recordPatientVisit(encounter: RecordEncounter): Promise<void> {
+  await commitPolicyEvent(encounter, "visit")
+}
+
+export async function grantPatientReExam(patientId: string, dateStr: string): Promise<void> {
+  await commitPolicyEvent({
+    patientId,
+    id: crypto.randomUUID(),
+    dateStr,
+    createdAt: new Date().toISOString(),
+  }, "grant")
+}
+
+async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["type"]): Promise<void> {
+  const { patientId, id, dateStr, createdAt, newPatient } = encounter
+  const patientRef = doc(db, "patients", patientId)
+  const visits = patientVisits(patientId)
+  const grants = collection(patientRef, "reExamGrants")
+  const eventRef = doc(type === "visit" ? visits : grants, id)
+  const event = { id, dateStr, createdAt, type }
+  const [year, month, day] = dateStr.split("-").map(Number)
+
+  // The latest event normally needs one transaction. Rebuild classifications only
+  // when a delayed offline check-in belongs earlier in the recorded history.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const before = await getDocFromServer(patientRef)
+    const prior = before.data() ?? {}
+    const late = prior.lastReExamEvent && compareReExamEvents(event, prior.lastReExamEvent) < 0
+    const revision = prior.reExamRevision ?? 0
+    const earlierVisits = late ? (await getDocsFromServer(visits)).docs : []
+    const earlierGrants = late ? (await getDocsFromServer(grants)).docs : []
+
+    const committed = await runTransaction(db, async (transaction) => {
+      const existing = await transaction.get(eventRef)
+      if (existing.exists()) return true
+
+      const current = await transaction.get(patientRef)
+      const data = current.data() ?? {}
+      if ((data.reExamRevision ?? 0) !== revision) return false
+      if (!current.exists() && !newPatient) throw new Error("This patient is no longer in the clinic directory.")
+      if (current.exists() && newPatient) throw new Error("A patient with this ID already exists.")
+
+      const baseline = revision ? data.legacyReExamWindow ?? null : storedReExamWindow(data)
+      let window = storedReExamWindow(data)
+      let kind: VisitKind = "regular"
+      let lastEvent: ReExamEvent = event
+      const changes: { id: string; kind: VisitKind }[] = []
+
+      if (late) {
+        const pastVisits = earlierVisits.map(parseVisit).filter((visit) => visit.kind)
+        const past = pastVisits.map((visit) => ({
+          id: visit.id, dateStr: visit.dateStr, createdAt: visit.createdAt, type: "visit" as const,
+        }))
+        const history = [
+          ...past,
+          ...earlierGrants.map((grant) => ({
+            id: grant.id, dateStr: grant.data().dateStr, createdAt: grant.data().createdAt, type: "grant" as const,
+          })),
+          event,
+        ].sort(compareReExamEvents)
+        const oldKinds = new Map(pastVisits.map((visit) => [visit.id, visit.kind]))
+        window = baseline
+        for (const item of history) {
+          const result = applyReExamEvent(window, item)
+          window = result.window
+          if (item.id === event.id) kind = result.kind
+          else if (item.type === "visit" && result.kind !== oldKinds.get(item.id)) {
+            changes.push({ id: item.id, kind: result.kind })
+          }
+          lastEvent = item
+        }
+      } else {
+        const result = applyReExamEvent(window, event)
+        window = result.window
+        kind = result.kind
+      }
+
+      if (type === "visit") {
+        transaction.set(eventRef, {
+          patientId,
+          patientName: data.fullName ?? newPatient?.fullName ?? "",
+          dateStr,
+          date: Timestamp.fromDate(new Date(year, month - 1, day)),
+          createdAt,
+          kind,
+        })
+      } else {
+        transaction.set(eventRef, { dateStr, createdAt })
+      }
+      for (const change of changes) transaction.update(doc(visits, change.id), { kind: change.kind })
+
+      const lastVisit = storedLastVisit(data)
+      const visitDate = type === "visit" && (!lastVisit || lastVisit <= dateStr)
+        ? { lastVisitDate: dateStr, "last visit": Timestamp.fromDate(new Date(year, month - 1, day)) }
+        : {}
+      transaction.set(patientRef, {
+        ...newPatient,
+        ...visitDate,
+        reExamWindow: window,
+        legacyReExamWindow: baseline,
+        lastReExamEvent: lastEvent,
+        reExamRevision: revision + 1,
+      }, { merge: true })
+      return true
+    })
+    if (committed) return
+  }
+  throw new Error("Another visit was recorded at the same time. Please retry.")
+}
+
+export function subscribePatientVisits(
+  patientId: string,
+  callback: (visits: PatientVisit[]) => void,
+  onError: (error: Error) => void,
+) {
+  return onSnapshot(patientVisits(patientId), (snapshot) => {
+    callback(snapshot.docs.map(parseVisit).sort((a, b) =>
+      b.dateStr.localeCompare(a.dateStr) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)
+    ))
+  }, onError)
+}
+
+export function subscribeClinicVisitDates(
+  onChange: (visits: PatientVisit[]) => void,
+  onError: (error: Error) => void,
+) {
+  return onSnapshot(collectionGroup(db, "visits"), { includeMetadataChanges: true }, (snapshot) => {
+    if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+      onChange(snapshot.docs.map(parseVisit))
+    }
+  }, onError)
+}
+
+export async function fetchVisitsForDate(dateStr: string): Promise<PatientVisit[]> {
+  const snapshot = await getDocs(query(collectionGroup(db, "visits"), where("dateStr", "==", dateStr)))
+  return snapshot.docs.map(parseVisit)
+}
+
+export async function deleteLegacyVisitLog(visit: PatientVisit): Promise<void> {
+  if (visit.kind) throw new Error("This visit is part of the patient's medical history.")
+  await deleteDoc(doc(patientVisits(visit.patientId), visit.id))
 }

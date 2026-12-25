@@ -3,6 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { DiagnosisSearch } from "@/components/doctor/diagnosis-search"
+import { VisitHistory } from "@/components/doctor/visit-history"
+import { grantPatientReExam, recordPatientVisit, subscribePatientVisits, type PatientVisit } from "@/lib/visits"
+import { localIsoDate } from "@/lib/local-date"
 import { MedicalTabs } from "@/components/doctor/medical-tabs"
 import { PatientFormDialog } from "@/components/patient-form-dialog"
 import { DailyLogsDialog } from "@/components/doctor/daily-logs-dialog"
@@ -18,7 +22,8 @@ import {
   formatDate,
 } from "@/lib/patients"
 import {
-  getDefaultMedicalRecord,
+  subscribeVisitDiagnoses,
+  type VisitDiagnosis,
   subscribeMedicalRecord,
   saveMedicalRecordToFirestore,
   uploadMedicalImageToStorage,
@@ -50,9 +55,20 @@ export function DoctorDashboard() {
   const [investigationFilter, setInvestigationFilter] = useState("all")
   const [savedSummaries, setSavedSummaries] = useState<string[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null)
+  const [legacyOpen, setLegacyOpen] = useState(false)
+  const [hasLegacy, setHasLegacy] = useState(false)
+  const [visitHistory, setVisitHistory] = useState<PatientVisit[] | null>(null)
+  const [visitNotes, setVisitNotes] = useState<VisitDiagnosis[]>([])
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [diagnosisSearchOpen, setDiagnosisSearchOpen] = useState(false)
+  const [creatingVisit, setCreatingVisit] = useState(false)
+  const recordKey = selectedId && (selectedVisitId || legacyOpen)
+    ? `${selectedId}/${selectedVisitId ?? "legacy"}`
+    : null
+  const selectedVisit = visitHistory?.find((visit) => visit.id === selectedVisitId)
   const [records, setRecords] = useState<Record<string, MedicalRecord>>({})
-  const [recordDirty, setRecordDirty] = useState(false)
-  const selectedIdRef = useRef<string | null>(null)
+  const recordKeyRef = useRef<string | null>(null)
   const recordsRef = useRef<Record<string, MedicalRecord>>({})
   const dirtyRef = useRef(false)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
@@ -89,16 +105,12 @@ export function DoctorDashboard() {
   }, [user, role])
 
   useEffect(() => {
-    selectedIdRef.current = selectedId
-  }, [selectedId])
+    recordKeyRef.current = recordKey
+  }, [recordKey])
 
   useEffect(() => {
     recordsRef.current = records
   }, [records])
-
-  useEffect(() => {
-    dirtyRef.current = recordDirty
-  }, [recordDirty])
 
   useEffect(() => {
     if (!user || role !== "doctor") return
@@ -106,28 +118,43 @@ export function DoctorDashboard() {
     return () => unsubscribe()
   }, [user, role])
 
-  // Subscribe to real-time Firestore medical record updates for the selected patient
   useEffect(() => {
-    if (!selectedId) return
+    if (!selectedId || !user || role !== "doctor") return
+    const unsubscribeVisits = subscribePatientVisits(selectedId, setVisitHistory, () => {
+      setHistoryError("Could not load visit history.")
+    })
+    const unsubscribeNotes = subscribeVisitDiagnoses(selectedId, setVisitNotes, () => {
+      setHistoryError("Could not load visit diagnoses.")
+    })
+    const unsubscribeLegacy = subscribeMedicalRecord(selectedId, null, (record) => {
+      setHasLegacy(Boolean(record))
+    })
+    return () => {
+      unsubscribeVisits()
+      unsubscribeNotes()
+      unsubscribeLegacy()
+    }
+  }, [selectedId, user, role])
 
-    setUploadError(null)
-    setSaveSuccessMsg(false)
-    setRecordError(null)
-    setRecordDirty(false)
+  const selectedVisitDate = selectedVisit?.dateStr
+  useEffect(() => {
+    if (!selectedId || !recordKey || !user || role !== "doctor") return
+    if (selectedVisitId && selectedVisitDate === undefined) return
+
     const unsubscribe = subscribeMedicalRecord(
       selectedId,
+      selectedVisitId,
       (updatedRecord) => {
-        if (dirtyRef.current && selectedIdRef.current === selectedId) return
-        setRecords((prev) => ({ ...prev, [selectedId]: updatedRecord }))
+        if (dirtyRef.current && recordKeyRef.current === recordKey) return
+        if (updatedRecord) {
+          setRecords((prev) => ({ ...prev, [recordKey]: { ...updatedRecord, visitDate: selectedVisitDate } }))
+        }
         setRecordError(null)
       },
-      () => {
-        setRecordError("Could not load this medical record from the clinic database.")
-      }
+      () => setRecordError("Could not load this medical record from the clinic database.")
     )
-
     return () => unsubscribe()
-  }, [selectedId])
+  }, [selectedId, selectedVisitId, selectedVisitDate, recordKey, user, role])
 
   const investigationSummaries = useMemo(
     () =>
@@ -149,9 +176,7 @@ export function DoctorDashboard() {
   )
 
   const selectedPatient = patients.find((p) => p.id === selectedId) ?? null
-  const activeRecord: MedicalRecord | null = selectedPatient
-    ? (records[selectedPatient.id] ?? getDefaultMedicalRecord(selectedPatient.id))
-    : null
+  const activeRecord = recordKey ? records[recordKey] : undefined
 
   // 2. Early returns AFTER all hooks have been executed
   if (authLoading) {
@@ -169,7 +194,7 @@ export function DoctorDashboard() {
   if (roleError) {
     return (
       <div className="flex h-screen w-screen flex-col items-center justify-center gap-4 bg-background p-6 text-center">
-        <h1 className="text-2xl font-bold tracking-tight text-foreground">Clinic database unavailable</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-foreground">Clinic access unavailable</h1>
         <p className="max-w-md text-sm text-muted-foreground">{roleError}</p>
         <Button variant="outline" onClick={() => logout()}>
           Logout
@@ -198,34 +223,53 @@ export function DoctorDashboard() {
     )
   }
 
-  // 3. Event handlers & main render logic
-  function handleSelectPatient(id: string) {
-    if (recordDirty && selectedId && selectedId !== id) {
-      const leave = window.confirm("This medical record has unsaved changes. Leave without saving?")
-      if (!leave) return
+  function openPatient(id: string | null, visitId: string | null = null, legacy = false) {
+    if (isSavingRecord || uploadingField || updatingFreeExam || creatingVisit) return false
+    if (id === selectedId && visitId === selectedVisitId && legacy === legacyOpen) return true
+    if (dirtyRef.current && !window.confirm("This medical record has unsaved changes. Leave without saving?")) return false
+    if (recordKey) {
+      setRecords((previous) => {
+        const next = { ...previous }
+        delete next[recordKey]
+        return next
+      })
     }
-    setRecordDirty(false)
+    dirtyRef.current = false
+    setRecordError(null)
+    setUploadError(null)
+    setSaveSuccessMsg(false)
+    if (id !== selectedId) {
+      setVisitHistory(null)
+      setVisitNotes([])
+      setHasLegacy(false)
+      setHistoryError(null)
+    }
     setSelectedId(id)
+    setSelectedVisitId(visitId)
+    setLegacyOpen(legacy)
+    return true
   }
 
   function handleRecordChange(record: MedicalRecord) {
-    setRecords((prev) => ({ ...prev, [record.patientId]: record }))
-    setRecordDirty(true)
+    if (!recordKey) return
+    dirtyRef.current = true
+    setRecords((prev) => ({ ...prev, [recordKey]: record }))
   }
 
   async function handleSaveRecord(record: MedicalRecord) {
+    if (!recordKey) return
     setIsSavingRecord(true)
     setSaveSuccessMsg(false)
     setUploadError(null)
     try {
       await saveMedicalRecordToFirestore(record)
-      setRecords((prev) => ({ ...prev, [record.patientId]: record }))
-      setRecordDirty(false)
+      setRecords((prev) => ({ ...prev, [recordKey]: record }))
+      dirtyRef.current = false
       setSaveSuccessMsg(true)
       setTimeout(() => setSaveSuccessMsg(false), 4000)
     } catch (err) {
       console.error("Failed to save medical record to Firestore:", err)
-      setUploadError("Failed to save medical record to Firestore. Please check your connection or Firestore Security Rules.")
+      setUploadError("Could not save this medical record. Please try again.")
     } finally {
       setIsSavingRecord(false)
     }
@@ -240,27 +284,45 @@ export function DoctorDashboard() {
   async function handleAddPatient(values: Omit<Patient, "id">) {
     const savedId = await savePatientToFirestore(values)
     setAddDialogOpen(false)
-    setSelectedId(savedId)
+    openPatient(savedId)
   }
 
-  async function handleToggleFreeReExam(checked: boolean) {
+  async function handleGrantFreeReExam() {
     if (!selectedPatient) return
     setUpdatingFreeExam(true)
+    setUploadError(null)
     try {
-      const { id, ...patientData } = selectedPatient
-      await savePatientToFirestore({ ...patientData, freeReExam: checked }, id)
+      await grantPatientReExam(selectedPatient.id, localIsoDate())
     } catch (err) {
-      console.error("Failed to update free re-exam status:", err)
-      setUploadError("Could not update the free re-examination status.")
+      console.error("Failed to grant a free re-examination:", err)
+      setUploadError("Could not grant a free re-examination.")
     } finally {
       setUpdatingFreeExam(false)
     }
   }
 
-  async function handleDeletePatient(idToDelete: string) {
-    if (selectedId === idToDelete) {
-      setSelectedId(null)
+  async function handleNewVisit() {
+    if (!selectedPatient || creatingVisit) return
+    if (!window.confirm(`Record a new visit today for ${selectedPatient.fullName}?`)) return
+    const patientId = selectedPatient.id
+    const visitId = crypto.randomUUID()
+    setCreatingVisit(true)
+    setUploadError(null)
+    try {
+      await recordPatientVisit({
+        id: visitId, patientId, dateStr: localIsoDate(), createdAt: new Date().toISOString(),
+      })
+      openPatient(patientId, visitId)
+    } catch (err) {
+      console.error("Failed to record a visit:", err)
+      setUploadError("Could not record this visit.")
+    } finally {
+      setCreatingVisit(false)
     }
+  }
+
+  async function handleDeletePatient(idToDelete: string) {
+    if (selectedId === idToDelete && !openPatient(null)) return
     await deletePatientFromFirestore(idToDelete)
   }
 
@@ -281,14 +343,12 @@ export function DoctorDashboard() {
 
   async function handleUploadImages(field: ImageGalleryField, files: File[]) {
     const patientId = selectedId
-    const startingRecord = patientId
-      ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
-      : null
-    if (!startingRecord || !patientId || files.length === 0) return
+    const startingRecord = recordKey ? recordsRef.current[recordKey] : undefined
+    if (!startingRecord || !recordKey || !patientId || files.length === 0) return
     const wasDirty = dirtyRef.current
     setUploadingField(field)
     setUploadError(null)
-    setRecordDirty(true)
+    dirtyRef.current = true
 
     const previewPhotos = files.map((file, index) => ({
       id: `tmp-${field}-${Date.now()}-${index}`,
@@ -296,7 +356,7 @@ export function DoctorDashboard() {
     }))
     setRecords((prev) => ({
       ...prev,
-      [patientId]: withGalleryPhotos(startingRecord, field, [
+      [recordKey]: withGalleryPhotos(startingRecord, field, [
         ...startingRecord[field],
         ...previewPhotos,
       ]),
@@ -308,21 +368,21 @@ export function DoctorDashboard() {
         const storageUrl = await uploadMedicalImageToStorage(patientId, file, field)
         uploaded.push({ id: previewPhotos[index].id, url: storageUrl })
       }
-      const latestRecord = recordsRef.current[patientId] ?? startingRecord
+      const latestRecord = recordsRef.current[recordKey] ?? startingRecord
       const updatedRecord = withGalleryPhotos(latestRecord, field, [
         ...latestRecord[field].filter((photo) => !previewPhotos.some((preview) => preview.id === photo.id)),
         ...uploaded,
       ])
-      setRecords((prev) => ({ ...prev, [patientId]: updatedRecord }))
+      setRecords((prev) => ({ ...prev, [recordKey]: updatedRecord }))
       await saveMedicalRecordToFirestore(updatedRecord)
-      if (selectedIdRef.current === patientId) setRecordDirty(false)
+      if (recordKeyRef.current === recordKey) dirtyRef.current = false
     } catch (err) {
       console.error("Cloud image upload error:", err)
       setRecords((prev) => {
-        const current = prev[patientId] ?? startingRecord
+        const current = prev[recordKey] ?? startingRecord
         return {
           ...prev,
-          [patientId]: withGalleryPhotos(
+          [recordKey]: withGalleryPhotos(
             current,
             field,
             current[field].filter((photo) => !previewPhotos.some((preview) => preview.id === photo.id))
@@ -332,7 +392,7 @@ export function DoctorDashboard() {
       setUploadError(
         "Image upload failed. The photos were not saved. Text notes can still be saved."
       )
-      setRecordDirty(wasDirty)
+      dirtyRef.current = wasDirty
     } finally {
       setUploadingField(null)
     }
@@ -340,33 +400,31 @@ export function DoctorDashboard() {
 
   async function handleRemoveGalleryImage(field: ImageGalleryField, photoId: string) {
     const patientId = selectedId
-    const startingRecord = patientId
-      ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
-      : null
+    const startingRecord = recordKey ? recordsRef.current[recordKey] : undefined
     const photo = startingRecord?.[field].find((item) => item.id === photoId)
-    if (!startingRecord || !patientId || !photo) return
+    if (!startingRecord || !recordKey || !patientId || !photo) return
     if (!window.confirm("Remove this image from the medical record?")) return
 
     const wasDirty = dirtyRef.current
     setUploadingField(`remove:${field}:${photoId}`)
     setUploadError(null)
-    setRecordDirty(true)
+    dirtyRef.current = true
     const updatedRecord = withGalleryPhotos(
       startingRecord,
       field,
       startingRecord[field].filter((item) => item.id !== photoId)
     )
-    setRecords((prev) => ({ ...prev, [patientId]: updatedRecord }))
+    setRecords((prev) => ({ ...prev, [recordKey]: updatedRecord }))
 
     try {
       await saveMedicalRecordToFirestore(updatedRecord)
       await deleteStoredClinicImage(photo.url)
-      if (selectedIdRef.current === patientId) setRecordDirty(false)
+      if (recordKeyRef.current === recordKey) dirtyRef.current = false
     } catch (err) {
       console.error("Cloud image remove error:", err)
-      setRecords((prev) => ({ ...prev, [patientId]: startingRecord }))
+      setRecords((prev) => ({ ...prev, [recordKey]: startingRecord }))
       setUploadError("The image could not be removed. Please try again.")
-      setRecordDirty(wasDirty)
+      dirtyRef.current = wasDirty
     } finally {
       setUploadingField(null)
     }
@@ -374,14 +432,12 @@ export function DoctorDashboard() {
 
   async function handleUploadExamPhoto(files: File[]) {
     const patientId = selectedId
-    const startingRecord = patientId
-      ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
-      : null
-    if (!startingRecord || !patientId || files.length === 0) return
+    const startingRecord = recordKey ? recordsRef.current[recordKey] : undefined
+    if (!startingRecord || !recordKey || !patientId || files.length === 0) return
     const wasDirty = dirtyRef.current
     setUploadingField("examinations")
     setUploadError(null)
-    setRecordDirty(true)
+    dirtyRef.current = true
 
     const previewExams = files.map((file, index) => ({
       id: `e-${Date.now()}-${index}`,
@@ -390,7 +446,7 @@ export function DoctorDashboard() {
     }))
     setRecords((prev) => ({
       ...prev,
-      [patientId]: {
+      [recordKey]: {
         ...startingRecord,
         examinations: [...startingRecord.examinations, ...previewExams],
       },
@@ -402,7 +458,7 @@ export function DoctorDashboard() {
         const storageUrl = await uploadMedicalImageToStorage(patientId, file, "examinations")
         uploadedExams.push({ id: previewExams[index].id, url: storageUrl, description: "" })
       }
-      const latestRecord = recordsRef.current[patientId] ?? startingRecord
+      const latestRecord = recordsRef.current[recordKey] ?? startingRecord
       const updatedRecord = {
         ...latestRecord,
         examinations: [
@@ -410,16 +466,16 @@ export function DoctorDashboard() {
           ...uploadedExams,
         ],
       }
-      setRecords((prev) => ({ ...prev, [patientId]: updatedRecord }))
+      setRecords((prev) => ({ ...prev, [recordKey]: updatedRecord }))
       await saveMedicalRecordToFirestore(updatedRecord)
-      if (selectedIdRef.current === patientId) setRecordDirty(false)
+      if (recordKeyRef.current === recordKey) dirtyRef.current = false
     } catch (err) {
       console.error("Cloud examination upload error:", err)
       setRecords((prev) => {
-        const current = prev[patientId] ?? startingRecord
+        const current = prev[recordKey] ?? startingRecord
         return {
           ...prev,
-          [patientId]: {
+          [recordKey]: {
             ...current,
             examinations: current.examinations.filter(
               (exam) => !previewExams.some((preview) => preview.id === exam.id)
@@ -430,7 +486,7 @@ export function DoctorDashboard() {
       setUploadError(
         "Examination photo upload failed. The photos were not saved. Text notes can still be saved."
       )
-      setRecordDirty(wasDirty)
+      dirtyRef.current = wasDirty
     } finally {
       setUploadingField(null)
     }
@@ -438,32 +494,30 @@ export function DoctorDashboard() {
 
   async function handleRemoveExamPhoto(examId: string) {
     const patientId = selectedId
-    const startingRecord = patientId
-      ? recordsRef.current[patientId] ?? getDefaultMedicalRecord(patientId)
-      : null
+    const startingRecord = recordKey ? recordsRef.current[recordKey] : undefined
     const exam = startingRecord?.examinations.find((item) => item.id === examId)
-    if (!startingRecord || !patientId || !exam) return
+    if (!startingRecord || !recordKey || !patientId || !exam) return
     if (!window.confirm("Remove this examination photo?")) return
 
     const wasDirty = dirtyRef.current
     setUploadingField(`remove:${examId}`)
     setUploadError(null)
-    setRecordDirty(true)
+    dirtyRef.current = true
     const updatedRecord = {
       ...startingRecord,
       examinations: startingRecord.examinations.filter((item) => item.id !== examId),
     }
-    setRecords((prev) => ({ ...prev, [patientId]: updatedRecord }))
+    setRecords((prev) => ({ ...prev, [recordKey]: updatedRecord }))
 
     try {
       await saveMedicalRecordToFirestore(updatedRecord)
       await deleteStoredClinicImage(exam.url)
-      if (selectedIdRef.current === patientId) setRecordDirty(false)
+      if (recordKeyRef.current === recordKey) dirtyRef.current = false
     } catch (err) {
       console.error("Cloud examination remove error:", err)
-      setRecords((prev) => ({ ...prev, [patientId]: startingRecord }))
+      setRecords((prev) => ({ ...prev, [recordKey]: startingRecord }))
       setUploadError("The examination photo could not be removed. Please try again.")
-      setRecordDirty(wasDirty)
+      dirtyRef.current = wasDirty
     } finally {
       setUploadingField(null)
     }
@@ -545,6 +599,9 @@ export function DoctorDashboard() {
               investigationSummaries={investigationSummaries}
               placeholder="Search by name or phone number..."
             />
+            <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => setDiagnosisSearchOpen(true)}>
+              <FileText className="size-4" /> Search diagnoses
+            </Button>
             <div className="mt-3 flex items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">
                 {filtered.length} patient{filtered.length === 1 ? "" : "s"}
@@ -578,7 +635,7 @@ export function DoctorDashboard() {
                     }`}
                   >
                     <button
-                      onClick={() => handleSelectPatient(patient.id)}
+                      onClick={() => openPatient(patient.id)}
                       aria-current={isActive ? "true" : undefined}
                       className="flex min-w-0 flex-1 items-center gap-3 text-left"
                     >
@@ -619,27 +676,14 @@ export function DoctorDashboard() {
             selectedPatient ? "flex" : "hidden md:flex"
           } min-w-0 flex-1 flex-col overflow-y-auto`}
         >
-          {selectedPatient && recordError ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-              <h2 className="text-lg font-medium text-foreground">Medical record unavailable</h2>
-              <p className="max-w-sm text-sm text-muted-foreground">{recordError}</p>
-            </div>
-          ) : selectedPatient && activeRecord ? (
+          {selectedPatient ? (
             <div className="mx-auto w-full max-w-4xl p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">
-              {/* Mobile-only back button */}
               <button
-                onClick={() => {
-                  if (recordDirty) {
-                    const leave = window.confirm("This medical record has unsaved changes. Leave without saving?")
-                    if (!leave) return
-                  }
-                  setRecordDirty(false)
-                  setSelectedId(null)
-                }}
-                className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground md:hidden"
+                onClick={() => recordKey ? openPatient(selectedId) : openPatient(null)}
+                className={`mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground ${recordKey ? "" : "md:hidden"}`}
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                Back to patient list
+                {recordKey ? "Back to visit history" : "Back to patient list"}
               </button>
 
               <div className="mb-6 rounded-xl border border-border bg-card p-4 space-y-4 sm:p-5">
@@ -682,44 +726,73 @@ export function DoctorDashboard() {
                   </div>
                 </div>
 
-                {/* Doctor Free Re-Exam Control Toggle */}
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-4 py-2.5">
-                  <label className="flex items-center gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={updatingFreeExam}
-                      checked={Boolean(selectedPatient.freeReExam)}
-                      onChange={(e) => handleToggleFreeReExam(e.target.checked)}
-                      className="h-4 w-4 rounded border-input text-primary focus:ring-primary accent-primary"
-                    />
-                    <span className="text-sm font-medium text-foreground">
-                      Free re-examination approved
-                    </span>
-                  </label>
-                  {selectedPatient.freeReExam && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Approved
-                    </span>
-                  )}
+                  <span className="text-sm">
+                    {selectedPatient.freeReExam
+                      ? `Free re-examination available through ${formatDate(selectedPatient.reExamWindow?.expiresOn)}`
+                      : "No free re-examination available"}
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {!selectedPatient.freeReExam && (
+                      <Button type="button" variant="outline" size="sm" disabled={updatingFreeExam || creatingVisit} onClick={handleGrantFreeReExam}>
+                        Grant free re-examination
+                      </Button>
+                    )}
+                    {!recordKey && (
+                      <Button type="button" size="sm" disabled={creatingVisit || updatingFreeExam} onClick={handleNewVisit}>
+                        <Plus className="size-4" /> New visit
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <MedicalTabs
-                record={activeRecord}
-                patientName={selectedPatient.fullName}
-                onChange={handleRecordChange}
-                onSave={handleSaveRecord}
-                onUploadImages={handleUploadImages}
-                onRemoveGalleryImage={handleRemoveGalleryImage}
-                onUploadExamPhoto={handleUploadExamPhoto}
-                onRemoveExamPhoto={handleRemoveExamPhoto}
-                onPrintPrescription={handlePrintPrescription}
-                isSaving={isSavingRecord}
-                saveSuccessMsg={saveSuccessMsg}
-                uploadError={uploadError}
-                uploadingField={uploadingField}
-              />
+              {historyError && <p role="alert" className="mb-4 text-sm text-destructive">{historyError}</p>}
+              {!recordKey && uploadError && <p role="alert" className="mb-4 text-sm text-destructive">{uploadError}</p>}
+              {!recordKey ? (
+                <VisitHistory
+                  visits={visitHistory}
+                  notes={visitNotes}
+                  onSelect={(id) => openPatient(selectedId, id)}
+                  onOpenLegacy={hasLegacy ? () => openPatient(selectedId, null, true) : undefined}
+                />
+              ) : recordError || (selectedVisitId && visitHistory && !selectedVisit) ? (
+                <p role="alert" className="text-sm text-destructive">{recordError || "This visit is unavailable."}</p>
+              ) : activeRecord ? (
+                <>
+                  <h3 className="mb-3 text-lg font-semibold">
+                    {legacyOpen ? "Legacy notes" : formatDate(selectedVisit?.dateStr)}
+                    {selectedVisit?.kind === "free-reexam" && (
+                      <span className="ms-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Free re-examination</span>
+                    )}
+                  </h3>
+                  <MedicalTabs
+                    key={recordKey}
+                    record={activeRecord}
+                    patientName={selectedPatient.fullName}
+                    previousDiagnoses={(visitHistory ?? []).flatMap((visit) => {
+                      const note = visitNotes.find((item) => item.visitId === visit.id)
+                      if (visit.id === selectedVisitId) return []
+                      if (!note?.diagnosis.trim() || !selectedVisit) return []
+                      const earlier = visit.dateStr < selectedVisit.dateStr ||
+                        (visit.dateStr === selectedVisit.dateStr && visit.createdAt < selectedVisit.createdAt)
+                      return earlier ? [{ id: visit.id, dateStr: visit.dateStr, diagnosis: note.diagnosis }] : []
+                    })}
+                    onOpenVisit={(id) => openPatient(selectedId, id)}
+                    onChange={handleRecordChange}
+                    onSave={handleSaveRecord}
+                    onUploadImages={handleUploadImages}
+                    onRemoveGalleryImage={handleRemoveGalleryImage}
+                    onUploadExamPhoto={handleUploadExamPhoto}
+                    onRemoveExamPhoto={handleRemoveExamPhoto}
+                    onPrintPrescription={handlePrintPrescription}
+                    isSaving={isSavingRecord}
+                    saveSuccessMsg={saveSuccessMsg}
+                    uploadError={uploadError}
+                    uploadingField={uploadingField}
+                  />
+                </>
+              ) : <p role="status" className="text-sm text-muted-foreground">Loading medical record…</p>}
             </div>
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
@@ -746,9 +819,22 @@ export function DoctorDashboard() {
         onSubmit={handleAddPatient}
       />
 
+      {diagnosisSearchOpen && (
+        <DiagnosisSearch
+          patients={patients}
+          onClose={() => setDiagnosisSearchOpen(false)}
+          onSelect={(patientId, visitId) => {
+            if (openPatient(patientId, visitId)) setDiagnosisSearchOpen(false)
+          }}
+        />
+      )}
+
       <DailyLogsDialog
         open={logsDialogOpen}
         onClose={() => setLogsDialogOpen(false)}
+        onOpenVisit={(visit) => {
+          if (openPatient(visit.patientId, visit.id)) setLogsDialogOpen(false)
+        }}
       />
 
       <SurgeryCalendarDialog

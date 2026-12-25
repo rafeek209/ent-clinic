@@ -6,7 +6,8 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from "firebase/auth"
-import { doc, onSnapshot, setDoc } from "firebase/firestore"
+import { doc, onSnapshot } from "firebase/firestore"
+import { clearNurseDirectory, readNurseDirectory } from "@/lib/nurse-offline"
 import { auth, db } from "@/lib/firebase"
 
 export type UserRole = "doctor" | "nurse"
@@ -35,8 +36,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let unsubscribeDoc: (() => void) | null = null
+    let session = 0
 
-    const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
+      const currentSession = ++session
+      let resolvedByServer = false
+      unsubscribeDoc?.()
+      unsubscribeDoc = null
+      setRole(null)
+      setLoading(Boolean(currentUser))
       setUser(currentUser)
       setRoleError(null)
 
@@ -46,54 +54,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Real-time listener for the user's Firestore document
         unsubscribeDoc = onSnapshot(
           userDocRef,
+          { includeMetadataChanges: true },
           async (docSnap) => {
-            if (docSnap.exists() && docSnap.data()?.role) {
-              // Driven strictly by the `role` field in `users/{uid}` Firestore document
-              const firestoreRole = docSnap.data().role as UserRole
-              setRole(firestoreRole)
-              setRoleError(null)
-              setLoading(false)
-            } else {
-              // If user document does not exist yet in Firestore, initialize it
-              // default fady@clinic.com to doctor and nurse@clinic.com to nurse
-              const assignedRole: UserRole =
-                currentUser.email?.toLowerCase().includes("fady") ||
-                currentUser.email?.toLowerCase().includes("doctor")
-                  ? "doctor"
-                  : "nurse"
-
-              try {
-                await setDoc(
-                  userDocRef,
-                  {
-                    email: currentUser.email,
-                    role: assignedRole,
-                    createdAt: new Date().toISOString(),
-                  },
-                  { merge: true }
-                )
-                setRole(assignedRole)
-              } catch (e) {
-                console.error("Error creating initial user role document:", e)
-                setRole(null)
-                setRoleError("Could not save this account role in the clinic database.")
-              } finally {
+            if (currentSession !== session) return
+            if (docSnap.metadata.fromCache) {
+              const directory = await readNurseDirectory(currentUser.uid).catch(() => undefined)
+              if (!resolvedByServer && currentSession === session && directory) {
+                setRole("nurse")
+                setLoading(false)
+              } else if (!resolvedByServer && currentSession === session && !navigator.onLine) {
+                setRoleError("Connect to the internet to set up offline access for this account.")
                 setLoading(false)
               }
+              return
+            }
+
+            resolvedByServer = true
+            const assignedRole = docSnap.data()?.role
+            const validRole = assignedRole === "doctor" || assignedRole === "nurse"
+            setRole(validRole ? assignedRole : null)
+            setRoleError(validRole ? null : "A clinic administrator needs to grant this account access.")
+            setLoading(false)
+            if (assignedRole !== "nurse") {
+              void clearNurseDirectory(currentUser.uid).catch(console.error)
             }
           },
           (error) => {
-            console.error("Error listening to user role in Firestore:", error)
+            if (currentSession !== session) return
+            resolvedByServer = true
             setRole(null)
+            console.error("Error listening to user role in Firestore:", error)
             setRoleError("Could not load this account role from the clinic database.")
             setLoading(false)
           }
         )
       } else {
-        if (unsubscribeDoc) {
-          unsubscribeDoc()
-          unsubscribeDoc = null
-        }
         setRole(null)
         setRoleError(null)
         setLoading(false)
@@ -101,6 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     })
 
     return () => {
+      session += 1
       unsubscribeAuth()
       if (unsubscribeDoc) unsubscribeDoc()
     }
@@ -108,7 +104,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   async function logout() {
     try {
+      const uid = auth.currentUser?.uid
       await firebaseSignOut(auth)
+      if (uid) await clearNurseDirectory(uid).catch(console.error)
       setRole(null)
       setRoleError(null)
     } catch (error) {
