@@ -9,6 +9,7 @@ import {
   onSnapshot,
   query,
   runTransaction,
+  serverTimestamp,
   Timestamp,
   where,
   type DocumentData,
@@ -179,6 +180,7 @@ async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["
         legacyReExamWindow: baseline,
         lastReExamEvent: lastEvent,
         reExamRevision: revision + 1,
+        directoryUpdatedAt: serverTimestamp(),
       }, { merge: true })
       return true
     })
@@ -191,22 +193,13 @@ export function subscribePatientVisits(
   patientId: string,
   callback: (visits: PatientVisit[]) => void,
   onError: (error: Error) => void,
+  serverOnly = false,
 ) {
-  return onSnapshot(patientVisits(patientId), (snapshot) => {
+  return onSnapshot(patientVisits(patientId), { includeMetadataChanges: serverOnly }, (snapshot) => {
+    if (serverOnly && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) return
     callback(snapshot.docs.map(parseVisit).sort((a, b) =>
       b.dateStr.localeCompare(a.dateStr) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)
     ))
-  }, onError)
-}
-
-export function subscribeClinicVisitDates(
-  onChange: (visits: PatientVisit[]) => void,
-  onError: (error: Error) => void,
-) {
-  return onSnapshot(collectionGroup(db, "visits"), { includeMetadataChanges: true }, (snapshot) => {
-    if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
-      onChange(snapshot.docs.map(parseVisit))
-    }
   }, onError)
 }
 

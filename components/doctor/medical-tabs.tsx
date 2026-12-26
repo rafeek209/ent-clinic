@@ -112,7 +112,7 @@ export function MedicalTabs({
 
   // Subscribe to surgeries for active patient
   useEffect(() => {
-    if (!record.patientId) return
+    if (!record.patientId || active !== "surgery") return
 
     setLoadingSurgeries(true)
     setSurgeryError(null)
@@ -129,7 +129,7 @@ export function MedicalTabs({
     )
 
     return () => unsubscribe()
-  }, [record.patientId])
+  }, [active, record.patientId])
 
   function handleStartNewSurgery() {
     setEditingSurgeryId(null)

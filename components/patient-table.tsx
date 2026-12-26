@@ -3,18 +3,18 @@
 import { useState } from "react"
 import { Pencil, Trash2, UserRound, AlertTriangle, Calendar, Phone, CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { formatDate, type Patient } from "@/lib/patients"
+import { formatDate, type PatientDirectoryEntry } from "@/lib/patients"
 import { ScreenPanel } from "@/components/screen-panel"
 
 type PatientTableProps = {
-  patients: Patient[]
-  onEdit?: (patient: Patient) => void
-  onNewVisit: (patient: Patient) => void
-  onDelete?: (patient: Patient) => void
+  patients: PatientDirectoryEntry[]
+  onEdit?: (patient: PatientDirectoryEntry) => void
+  onNewVisit: (patient: PatientDirectoryEntry) => void
+  onDelete?: (patient: PatientDirectoryEntry) => void
 }
 
 export function PatientTable({ patients, onEdit, onDelete, onNewVisit }: PatientTableProps) {
-  const [deleteTarget, setDeleteTarget] = useState<Patient | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<PatientDirectoryEntry | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -52,10 +52,7 @@ export function PatientTable({ patients, onEdit, onDelete, onNewVisit }: Patient
           <thead>
             <tr className="border-b border-border bg-muted/60 text-xs uppercase tracking-wide text-muted-foreground">
               <th scope="col" className="px-6 py-3 font-medium">Name</th>
-              <th scope="col" className="px-6 py-3 font-medium">Age</th>
               <th scope="col" className="px-6 py-3 font-medium">Phone(s)</th>
-              <th scope="col" className="px-6 py-3 font-medium">Address</th>
-              <th scope="col" className="px-6 py-3 font-medium">Job</th>
               <th scope="col" className="px-6 py-3 font-medium">Last Visit</th>
               <th scope="col" className="px-6 py-3 font-medium">Status</th>
               <th scope="col" className="px-6 py-3 text-right font-medium">Actions</th>
@@ -72,7 +69,6 @@ export function PatientTable({ patients, onEdit, onDelete, onNewVisit }: Patient
                     <span dir="auto">{patient.fullName}</span>
                   </div>
                 </td>
-                <td className="px-6 py-4 text-muted-foreground">{patient.age}</td>
                 <td className="px-6 py-4 text-muted-foreground">
                   <div className="flex flex-col gap-0.5">
                     {patient.phones.map((ph, i) => (
@@ -80,8 +76,6 @@ export function PatientTable({ patients, onEdit, onDelete, onNewVisit }: Patient
                     ))}
                   </div>
                 </td>
-                <td className="px-6 py-4 text-muted-foreground">{patient.address}</td>
-                <td className="px-6 py-4 text-muted-foreground">{patient.job}</td>
                 <td className="px-6 py-4 text-muted-foreground whitespace-nowrap">
                   <div className="flex items-center gap-1.5 text-xs font-medium text-foreground/80">
                     <Calendar className="size-3.5 text-primary" />
@@ -147,14 +141,10 @@ export function PatientTable({ patients, onEdit, onDelete, onNewVisit }: Patient
                     </span>
                   )}
                 </div>
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  {patient.age} yrs &middot; {patient.job}
-                </p>
                 <div className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
                   <Phone className="size-3 shrink-0" />
                   <span>{patient.phones.join(", ")}</span>
                 </div>
-                <p className="truncate text-sm text-muted-foreground">{patient.address}</p>
                 <div className="mt-2 flex items-center gap-1 text-xs font-medium text-primary">
                   <Calendar className="size-3" />
                   <span>Last Visit: {formatDate(patient.lastVisit)}</span>

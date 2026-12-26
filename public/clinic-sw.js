@@ -48,9 +48,11 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return
 
   if (request.mode === "navigate" && SHELLS.includes(url.pathname) && !url.search) {
-    event.respondWith(fetch(request).catch(async () =>
-      (await caches.match(url.pathname, { cacheName: CACHE })) ?? Response.error()
-    ))
+    event.respondWith((async () => {
+      const response = await fetch(request).catch(() => null)
+      if (response && response.status < 500) return response
+      return (await caches.match(url.pathname, { cacheName: CACHE })) ?? response ?? Response.error()
+    })())
     return
   }
 

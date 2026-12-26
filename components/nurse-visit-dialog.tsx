@@ -5,18 +5,22 @@ import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ScreenPanel } from "@/components/screen-panel"
 import { NursePrescriptionInput } from "@/components/nurse-prescription-input"
-import { formatDate, type Patient } from "@/lib/patients"
+import { formatDate, type PatientDirectoryEntry } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import type { PatientVisit } from "@/lib/visits"
 
 export function NurseVisitDialog({
   patient,
   visits,
+  historyLoading,
+  historyUnavailableOffline,
   onSave,
   onClose,
 }: {
-  patient: Patient
+  patient: PatientDirectoryEntry
   visits: PatientVisit[]
+  historyLoading: boolean
+  historyUnavailableOffline: boolean
   onSave: (photos: File[], existingVisitId?: string) => Promise<void>
   onClose: () => void
 }) {
@@ -54,6 +58,10 @@ export function NurseVisitDialog({
           <p className="text-sm text-primary">
             Eligible for a free re-examination through {formatDate(patient.reExamWindow?.expiresOn)}. Eligibility is confirmed when the visit syncs.
           </p>
+        )}
+        {historyLoading && <p role="status" className="text-sm text-muted-foreground">Loading previous visits…</p>}
+        {historyUnavailableOffline && (
+          <p className="text-sm text-muted-foreground">Open this patient online to save their previous visit dates on this device.</p>
         )}
         {visits.length > 0 && (
           <details className="rounded-lg border border-border p-3 text-sm">

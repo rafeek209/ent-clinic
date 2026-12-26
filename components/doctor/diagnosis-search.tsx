@@ -4,7 +4,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from "react"
 import { Search, X } from "lucide-react"
 import { diagnosisExcerpt, indexDiagnosis, searchDiagnoses } from "@/lib/diagnosis-search"
 import { subscribeVisitDiagnoses, type VisitDiagnosis } from "@/lib/medical-records"
-import { formatDate, type Patient } from "@/lib/patients"
+import { formatDate, type PatientDirectoryEntry } from "@/lib/patients"
 import { Button } from "@/components/ui/button"
 import { ScreenPanel } from "@/components/screen-panel"
 
@@ -15,7 +15,7 @@ export function DiagnosisSearch({
   onSelect,
   onClose,
 }: {
-  patients: Patient[]
+  patients: PatientDirectoryEntry[]
   onSelect: (patientId: string, visitId: string) => void
   onClose: () => void
 }) {
@@ -24,10 +24,12 @@ export function DiagnosisSearch({
   const [query, setQuery] = useState("")
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const search = useDeferredValue(query.trim())
+  const [started, setStarted] = useState(false)
 
   useEffect(() => {
+    if (!started) return
     return subscribeVisitDiagnoses(null, setNotes, () => setError(true))
-  }, [])
+  }, [started])
 
   const indexedNotes = useMemo(() => {
     const patientsById = new Map(patients.map((patient) => [patient.id, patient]))
@@ -63,6 +65,7 @@ export function DiagnosisSearch({
             value={query}
             onChange={(event) => {
               setQuery(event.target.value)
+              if (event.target.value.trim()) setStarted(true)
               setVisibleCount(PAGE_SIZE)
             }}
             className="w-full rounded-lg border border-input bg-background py-2 ps-9 pe-3 text-sm"
@@ -71,7 +74,7 @@ export function DiagnosisSearch({
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto p-5">
         {error ? <p role="alert">Could not load diagnoses.</p> :
-          !notes ? <p role="status">Loading diagnoses…</p> :
+          started && !notes ? <p role="status">Loading diagnoses…</p> :
           search && !matches.length ? <p role="status">No matching diagnoses.</p> :
           <ul className="space-y-2">
             {matches.slice(0, visibleCount).map(({ entry, highlights }) => {

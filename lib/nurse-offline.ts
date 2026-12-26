@@ -1,4 +1,5 @@
-import type { Patient } from "@/lib/patients"
+import type { DirectorySnapshot } from "@/lib/patient-directory"
+import type { Patient, PatientDirectoryEntry } from "@/lib/patients"
 import type { PatientVisit } from "@/lib/visits"
 
 export type PendingNurseVisit = {
@@ -15,20 +16,52 @@ export type PendingNurseVisit = {
 
 const DB_NAME = "clinic-nurse-offline"
 
-async function useStore<T>(
-  name: "directory" | "visits",
-  mode: IDBTransactionMode,
-  execute: (store: IDBObjectStore) => IDBRequest<T>,
-): Promise<T> {
-  const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1)
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore("directory")
-      request.result.createObjectStore("visits", { keyPath: "id" }).createIndex("uid", "uid")
+function openOfflineDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 2)
+    request.onupgradeneeded = (event) => {
+      const db = request.result
+      if (event.oldVersion === 0) {
+        db.createObjectStore("directory")
+        db.createObjectStore("visits", { keyPath: "id" }).createIndex("uid", "uid")
+      }
+      const history = db.createObjectStore("patientHistory", { keyPath: ["uid", "patientId"] })
+      history.createIndex("uid", "uid")
+      if (event.oldVersion !== 1) return
+
+      // Keep visit dates downloaded by the old app and remove profile details from its directory.
+      const cursorRequest = request.transaction!.objectStore("directory").openCursor()
+      cursorRequest.onsuccess = () => {
+        const cursor = cursorRequest.result
+        if (!cursor) return
+        const old = cursor.value as { patients?: PatientDirectoryEntry[]; visits?: PatientVisit[] }
+        const byPatient = new Map<string, PatientVisit[]>()
+        for (const visit of old.visits ?? []) {
+          const visits = byPatient.get(visit.patientId) ?? []
+          visits.push(visit)
+          byPatient.set(visit.patientId, visits)
+        }
+        for (const [patientId, visits] of byPatient) history.put({ uid: cursor.key, patientId, visits })
+        cursor.update({
+          scannedAt: Date.now(),
+          patients: (old.patients ?? []).map(({ id, fullName, phones, lastVisit, freeReExam, reExamWindow }) =>
+            ({ id, fullName, phones, lastVisit, freeReExam, reExamWindow })
+          ),
+        })
+        cursor.continue()
+      }
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
+}
+
+async function useStore<T>(
+  name: "directory" | "visits" | "patientHistory",
+  mode: IDBTransactionMode,
+  execute: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const database = await openOfflineDatabase()
   try {
     return await new Promise<T>((resolve, reject) => {
       const transaction = database.transaction(name, mode)
@@ -41,21 +74,42 @@ async function useStore<T>(
   }
 }
 
-export type NurseDirectory = {
-  patients: Patient[]
-  visits?: PatientVisit[]
-}
-
-export function readNurseDirectory(uid: string): Promise<NurseDirectory | undefined> {
+export function readNurseDirectory(uid: string): Promise<DirectorySnapshot | undefined> {
   return useStore("directory", "readonly", (store) => store.get(uid))
 }
 
-export function saveNurseDirectory(uid: string, directory: NurseDirectory) {
+export function saveNurseDirectory(uid: string, directory: DirectorySnapshot) {
   return useStore("directory", "readwrite", (store) => store.put(directory, uid))
 }
 
-export function clearNurseDirectory(uid: string) {
-  return useStore("directory", "readwrite", (store) => store.delete(uid))
+export async function readNurseVisitHistory(uid: string, patientId: string): Promise<PatientVisit[] | undefined> {
+  const history = await useStore("patientHistory", "readonly", (store) => store.get([uid, patientId]))
+  return history?.visits
+}
+
+export function saveNurseVisitHistory(uid: string, patientId: string, visits: PatientVisit[]) {
+  return useStore("patientHistory", "readwrite", (store) => store.put({ uid, patientId, visits }))
+}
+
+export async function clearNurseDirectory(uid: string) {
+  const database = await openOfflineDatabase()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(["directory", "patientHistory"], "readwrite")
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = () => reject(transaction.error)
+      transaction.objectStore("directory").delete(uid)
+      const request = transaction.objectStore("patientHistory").index("uid").openCursor(uid)
+      request.onsuccess = () => {
+        const cursor = request.result
+        if (!cursor) return
+        cursor.delete()
+        cursor.continue()
+      }
+    })
+  } finally {
+    database.close()
+  }
 }
 
 export function savePendingNurseVisit(visit: PendingNurseVisit) {

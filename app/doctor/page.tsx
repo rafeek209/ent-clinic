@@ -1,5 +1,5 @@
-import { DoctorDashboard } from "@/components/doctor-dashboard"
+import { ClinicEntry } from "@/components/clinic-entry"
 
 export default function DoctorPage() {
-  return <DoctorDashboard />
+  return <ClinicEntry onlyRole="doctor" />
 }

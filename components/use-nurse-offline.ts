@@ -4,25 +4,19 @@ import { useEffect, useRef, useState } from "react"
 import { auth } from "@/lib/firebase"
 import { preparePrescriptionPhoto } from "@/lib/cloud-images"
 import { localIsoDate } from "@/lib/local-date"
-import { patientProfile, subscribePatients, type Patient } from "@/lib/patients"
+import { patientProfile, type Patient, type PatientDirectoryEntry } from "@/lib/patients"
 import {
-  readNurseDirectory,
   readPendingNurseVisits,
   removePendingNurseVisit,
-  saveNurseDirectory,
   savePendingNurseVisit,
-  type NurseDirectory,
   type PendingNurseVisit,
 } from "@/lib/nurse-offline"
-import { recordPatientVisit, subscribeClinicVisitDates } from "@/lib/visits"
+import { recordPatientVisit } from "@/lib/visits"
 import { saveVisitPrescriptionPhotos } from "@/lib/visit-prescriptions"
 
-export function useNurseOffline(uid: string | undefined) {
-  const [directory, setDirectory] = useState<NurseDirectory | null>(null)
+export function useNurseOffline(uid: string | undefined, onDirectoryChange: () => void) {
   const [pending, setPending] = useState<PendingNurseVisit[]>([])
   const [online, setOnline] = useState(true)
-  const [loading, setLoading] = useState(true)
-  const [connected, setConnected] = useState(false)
   const [storageError, setStorageError] = useState(false)
   const [syncError, setSyncError] = useState(false)
   const runSync = useRef<() => void>(() => {})
@@ -32,51 +26,7 @@ export function useNurseOffline(uid: string | undefined) {
     let active = true
     let syncing = false
     let anotherPass = false
-    let liveDirectory: NurseDirectory | undefined
-    let visits: NurseDirectory["visits"]
     setOnline(navigator.onLine)
-    setLoading(true)
-
-    function updateDirectory(update: NurseDirectory) {
-      if (!active) return
-      liveDirectory = update
-      setDirectory(update)
-      void saveNurseDirectory(uid!, update).catch(() => {
-        if (active) setStorageError(true)
-      })
-    }
-
-    void readNurseDirectory(uid).then((cache) => {
-      if (!active) return
-      if (!liveDirectory && cache) {
-        liveDirectory = { ...cache, visits: visits ?? cache.visits }
-        setDirectory(liveDirectory)
-      } else if (liveDirectory && !visits && cache?.visits) {
-        updateDirectory({ ...liveDirectory, visits: cache.visits })
-      }
-      if (cache || !navigator.onLine) setLoading(false)
-    }).catch(() => {
-      if (active) {
-        setStorageError(true)
-        if (!navigator.onLine) setLoading(false)
-      }
-    })
-
-    const stopPatients = subscribePatients((patients) => {
-      updateDirectory({ patients, visits: visits ?? liveDirectory?.visits })
-      setConnected(true)
-      setLoading(false)
-    }, () => {
-      if (!active) return
-      setConnected(false)
-      setLoading(false)
-    }, true)
-    const stopVisits = subscribeClinicVisitDates((result) => {
-      visits = result
-      if (liveDirectory) updateDirectory({ ...liveDirectory, visits })
-    }, () => {
-      if (active) setConnected(false)
-    })
 
     async function sync() {
       if (!active) return
@@ -92,11 +42,15 @@ export function useNurseOffline(uid: string | undefined) {
         if (!navigator.onLine || !queued.length) return
 
         let failed = false
+        let directoryChanged = false
         for (const visit of queued) {
           if (!active || !navigator.onLine || auth.currentUser?.uid !== uid) break
           try {
             const profile = visit.newPatient && patientProfile(visit.newPatient)
-            if (!visit.attachToVisitId) await recordPatientVisit({ ...visit, newPatient: profile })
+            if (!visit.attachToVisitId) {
+              await recordPatientVisit({ ...visit, newPatient: profile })
+              directoryChanged = true
+            }
             if (!active || auth.currentUser?.uid !== uid) break
             const photos = await Promise.all(visit.photos.map(async (photo) => ({
               id: photo.id,
@@ -109,6 +63,7 @@ export function useNurseOffline(uid: string | undefined) {
             failed = true
           }
         }
+        if (active && directoryChanged) onDirectoryChange()
         const remaining = await readPendingNurseVisits(uid!)
         if (active) {
           setPending(remaining)
@@ -128,7 +83,6 @@ export function useNurseOffline(uid: string | undefined) {
 
     function handleConnection() {
       setOnline(navigator.onLine)
-      if (!navigator.onLine) setLoading(false)
       void sync()
     }
 
@@ -140,17 +94,15 @@ export function useNurseOffline(uid: string | undefined) {
     window.addEventListener("focus", handleConnection)
     return () => {
       active = false
-      stopPatients()
-      stopVisits()
       window.clearInterval(interval)
       window.removeEventListener("online", handleConnection)
       window.removeEventListener("offline", handleConnection)
       window.removeEventListener("focus", handleConnection)
       runSync.current = () => {}
     }
-  }, [uid])
+  }, [uid, onDirectoryChange])
 
-  async function queueVisit(patient: Patient | Omit<Patient, "id">, files: File[], attachToVisitId?: string) {
+  async function queueVisit(patient: PatientDirectoryEntry | Omit<Patient, "id">, files: File[], attachToVisitId?: string) {
     if (!uid) throw new Error("Sign in to save a visit.")
     if (attachToVisitId && !files.length) throw new Error("Choose at least one prescription photo.")
     const creating = !("id" in patient)
@@ -174,5 +126,5 @@ export function useNurseOffline(uid: string | undefined) {
     runSync.current()
   }
 
-  return { directory, pending, online, loading, connected, storageError, syncError, queueVisit, sync: () => runSync.current() }
+  return { pending, online, storageError, syncError, queueVisit, sync: () => runSync.current() }
 }

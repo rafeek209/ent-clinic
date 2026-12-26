@@ -3,6 +3,8 @@ import {
   onSnapshot,
   doc,
   getDocs,
+  getDocFromServer,
+  serverTimestamp,
   updateDoc,
   deleteDoc,
   query,
@@ -14,16 +16,19 @@ import { patientVisits, recordPatientVisit, storedLastVisit, storedReExamWindow 
 import { isReExamAvailable, type ReExamWindow } from "@/lib/re-examinations"
 import { deleteClinicImagesForPatient } from "@/lib/cloud-images"
 
-export type Patient = {
+export type PatientDirectoryEntry = {
   id: string
   fullName: string
-  age: number
-  address: string
   phones: string[]
-  job: string
-  lastVisit?: string // Stored as "YYYY-MM-DD" for form inputs, derived from Firestore Timestamp
+  lastVisit?: string
   freeReExam?: boolean
   reExamWindow?: ReExamWindow | null
+}
+
+export type Patient = PatientDirectoryEntry & {
+  age: number
+  address: string
+  job: string
 }
 
 export const emptyPatient: Omit<Patient, "id"> = {
@@ -58,63 +63,44 @@ export function formatDate(dateStr?: string): string {
   return dateStr
 }
 
-/**
- * Subscribe to real-time updates from Firestore 'patients' collection.
- */
-export function subscribePatients(
-  callback: (patients: Patient[]) => void,
-  onError?: (error: Error) => void,
-  serverOnly = false,
+export function readPatientDirectoryEntry(id: string, data: Record<string, unknown>): PatientDirectoryEntry {
+  const reExamWindow = storedReExamWindow(data)
+  const phones = Array.isArray(data.phones) && data.phones.length > 0
+    ? data.phones.map(String).filter((phone) => phone.trim())
+    : typeof data.phone === "string" ? [data.phone] : []
+  return {
+    id,
+    fullName: typeof data.fullName === "string" ? data.fullName : "",
+    phones: phones.length ? phones : ["N/A"],
+    lastVisit: storedLastVisit(data),
+    freeReExam: isReExamAvailable(reExamWindow, localIsoDate()),
+    reExamWindow,
+  }
+}
+
+function parsePatient(id: string, data: Record<string, unknown>): Patient {
+  return {
+    ...readPatientDirectoryEntry(id, data),
+    age: Number(data.age) || 0,
+    address: typeof data.address === "string" ? data.address : "",
+    job: typeof data.job === "string" ? data.job : "",
+  }
+}
+
+export async function fetchPatientDetails(id: string): Promise<Patient | null> {
+  const snapshot = await getDocFromServer(doc(db, PATIENTS_COLLECTION, id))
+  return snapshot.exists() ? parsePatient(id, snapshot.data()) : null
+}
+
+export function subscribePatientDetails(
+  id: string,
+  onChange: (patient: Patient | null) => void,
+  onError: (error: Error) => void,
 ) {
-  const colRef = collection(db, PATIENTS_COLLECTION)
-
-  return onSnapshot(
-    colRef,
-    { includeMetadataChanges: serverOnly },
-    (snapshot) => {
-      if (serverOnly && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) return
-      if (snapshot.empty) {
-        callback([])
-        return
-      }
-
-      const list: Patient[] = snapshot.docs.map((docSnap) => {
-        const data = docSnap.data()
-        const reExamWindow = storedReExamWindow(data)
-
-        // Parse phones array (support legacy single string `phone` field)
-        let parsedPhones: string[] = []
-        if (Array.isArray(data.phones) && data.phones.length > 0) {
-          parsedPhones = data.phones.map(String).filter((p) => p.trim() !== "")
-        } else if (data.phone && typeof data.phone === "string") {
-          parsedPhones = [data.phone]
-        }
-        if (parsedPhones.length === 0) {
-          parsedPhones = ["N/A"]
-        }
-
-        return {
-          id: docSnap.id,
-          fullName: data.fullName || "",
-          age: Number(data.age) || 0,
-          address: data.address || "",
-          phones: parsedPhones,
-          job: data.job || "",
-          lastVisit: storedLastVisit(data),
-          freeReExam: isReExamAvailable(reExamWindow, localIsoDate()),
-          reExamWindow,
-        }
-      })
-      list.sort((a, b) =>
-        a.fullName.localeCompare(b.fullName, ["ar", "en"], { sensitivity: "base" })
-      )
-      callback(list)
-    },
-    (err) => {
-      console.error("Firestore patients subscription error:", err)
-      if (onError) onError(err)
-    }
-  )
+  return onSnapshot(doc(db, PATIENTS_COLLECTION, id), { includeMetadataChanges: true }, (snapshot) => {
+    if (!snapshot.exists() && snapshot.metadata.fromCache) return
+    onChange(snapshot.exists() ? parsePatient(id, snapshot.data()) : null)
+  }, onError)
 }
 
 export function patientProfile(values: Omit<Patient, "id">) {
@@ -135,7 +121,7 @@ export async function savePatientToFirestore(
   const profile = patientProfile(values)
   const savedId = id ?? doc(collection(db, PATIENTS_COLLECTION)).id
   if (id) {
-    await updateDoc(doc(db, PATIENTS_COLLECTION, id), profile)
+    await updateDoc(doc(db, PATIENTS_COLLECTION, id), { ...profile, directoryUpdatedAt: serverTimestamp() })
   } else {
     await recordPatientVisit({
       patientId: savedId,

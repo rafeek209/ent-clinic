@@ -1,22 +1,21 @@
 "use client"
 
-import { useEffect, useMemo, useRef, useState } from "react"
+import dynamic from "next/dynamic"
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { DiagnosisSearch } from "@/components/doctor/diagnosis-search"
 import { VisitHistory } from "@/components/doctor/visit-history"
 import { grantPatientReExam, recordPatientVisit, subscribePatientVisits, type PatientVisit } from "@/lib/visits"
 import { localIsoDate } from "@/lib/local-date"
-import { MedicalTabs } from "@/components/doctor/medical-tabs"
 import { PatientFormDialog } from "@/components/patient-form-dialog"
-import { DailyLogsDialog } from "@/components/doctor/daily-logs-dialog"
-import { SurgeryCalendarDialog } from "@/components/doctor/surgery-calendar-dialog"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { ClinicBrand } from "@/components/clinic-brand"
+import { usePatientDirectory } from "@/components/use-patient-directory"
+import { getProjectedDocument } from "@/lib/firestore-projection"
 import { PatientSearchFilters } from "@/components/patient-search-filters"
 import {
   type Patient,
-  subscribePatients,
+  subscribePatientDetails,
   savePatientToFirestore,
   deletePatientFromFirestore,
   formatDate,
@@ -40,14 +39,24 @@ import { useAuth } from "@/lib/auth-context"
 import { staffDisplayName } from "@/lib/staff-sign-in"
 import { LoginForm } from "@/components/login-form"
 
+const DiagnosisSearch = dynamic(() => import("@/components/doctor/diagnosis-search").then((module) => module.DiagnosisSearch))
+const MedicalTabs = dynamic(
+  () => import("@/components/doctor/medical-tabs").then((module) => module.MedicalTabs),
+  { loading: () => <p role="status" className="text-sm text-muted-foreground">Opening medical record…</p> },
+)
+const DailyLogsDialog = dynamic(() => import("@/components/doctor/daily-logs-dialog").then((module) => module.DailyLogsDialog))
+const SurgeryCalendarDialog = dynamic(() => import("@/components/doctor/surgery-calendar-dialog").then((module) => module.SurgeryCalendarDialog))
+
 export function DoctorDashboard() {
   // 1. Call all React Hooks at the very top level before any conditional returns
   const { user, role, loading: authLoading, roleError, logout } = useAuth()
-  const [patients, setPatients] = useState<Patient[]>([])
-  const [loadingPatients, setLoadingPatients] = useState(true)
-  const [patientsError, setPatientsError] = useState<string | null>(null)
+  const directory = usePatientDirectory(role === "doctor" ? user?.uid : undefined)
+  const patients = directory.directory?.patients ?? []
+  const [patientDetails, setPatientDetails] = useState<Patient | null>(null)
   const [recordError, setRecordError] = useState<string | null>(null)
   const [query, setQuery] = useState("")
+  const directoryQuery = useDeferredValue(query)
+  const [visibleCount, setVisibleCount] = useState(60)
   const [statusFilter, setStatusFilter] = useState<PatientStatusFilter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null)
@@ -79,27 +88,6 @@ export function DoctorDashboard() {
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploadingField, setUploadingField] = useState<string | null>(null)
 
-  // Subscribe to real-time Firestore patient updates
-  useEffect(() => {
-    if (!user || role !== "doctor") return
-
-    setLoadingPatients(true)
-    setPatientsError(null)
-    const unsubscribe = subscribePatients(
-      (updatedPatients) => {
-        setPatients(updatedPatients)
-        setPatientsError(null)
-        setLoadingPatients(false)
-      },
-      () => {
-        setPatientsError("Could not load patients from the clinic database.")
-        setLoadingPatients(false)
-      }
-    )
-
-    return () => unsubscribe()
-  }, [user, role])
-
   useEffect(() => {
     recordKeyRef.current = recordKey
   }, [recordKey])
@@ -110,19 +98,28 @@ export function DoctorDashboard() {
 
   useEffect(() => {
     if (!selectedId || !user || role !== "doctor") return
+    const controller = new AbortController()
+    const unsubscribePatient = subscribePatientDetails(selectedId, setPatientDetails, () => {
+      setHistoryError("Could not load patient details.")
+    })
     const unsubscribeVisits = subscribePatientVisits(selectedId, setVisitHistory, () => {
       setHistoryError("Could not load visit history.")
     })
     const unsubscribeNotes = subscribeVisitDiagnoses(selectedId, setVisitNotes, () => {
       setHistoryError("Could not load visit diagnoses.")
     })
-    const unsubscribeLegacy = subscribeMedicalRecord(selectedId, null, (record) => {
-      setHasLegacy(Boolean(record))
-    })
+    void getProjectedDocument(["medicalRecords", selectedId], ["patientId"], controller.signal)
+      .then((record) => {
+        if (!controller.signal.aborted) setHasLegacy(Boolean(record))
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setHistoryError("Could not check for legacy notes.")
+      })
     return () => {
+      controller.abort()
+      unsubscribePatient()
       unsubscribeVisits()
       unsubscribeNotes()
-      unsubscribeLegacy()
     }
   }, [selectedId, user, role])
 
@@ -149,14 +146,25 @@ export function DoctorDashboard() {
   const filtered = useMemo(
     () =>
       searchPatients(patients, {
-        query,
+        query: directoryQuery,
         status: statusFilter,
       }),
-    [patients, query, statusFilter]
+    [patients, directoryQuery, statusFilter]
   )
 
-  const selectedPatient = patients.find((p) => p.id === selectedId) ?? null
+  const selectedProfile = patientDetails?.id === selectedId ? patientDetails : null
+  const selectedPatient = selectedProfile ?? patients.find((p) => p.id === selectedId) ?? null
   const activeRecord = recordKey ? records[recordKey] : undefined
+
+  useEffect(() => {
+    function blockUpdate(event: Event) {
+      if (dirtyRef.current || isSavingRecord || uploadingField || creatingVisit || editDialogOpen || addDialogOpen || calendarDialogOpen) {
+        event.preventDefault()
+      }
+    }
+    window.addEventListener("clinic-before-update", blockUpdate)
+    return () => window.removeEventListener("clinic-before-update", blockUpdate)
+  }, [isSavingRecord, uploadingField, creatingVisit, editDialogOpen, addDialogOpen, calendarDialogOpen])
 
   // 2. Early returns AFTER all hooks have been executed
   if (authLoading) {
@@ -219,6 +227,7 @@ export function DoctorDashboard() {
     setUploadError(null)
     setSaveSuccessMsg(false)
     if (id !== selectedId) {
+      setPatientDetails(null)
       setVisitHistory(null)
       setVisitNotes([])
       setHasLegacy(false)
@@ -258,11 +267,13 @@ export function DoctorDashboard() {
   async function handleEditPatient(values: Omit<Patient, "id">, id?: string) {
     if (!id) return
     await savePatientToFirestore(values, id)
+    directory.refresh()
     setEditDialogOpen(false)
   }
 
   async function handleAddPatient(values: Omit<Patient, "id">) {
     const savedId = await savePatientToFirestore(values)
+    directory.refresh()
     setAddDialogOpen(false)
     openPatient(savedId)
   }
@@ -273,6 +284,7 @@ export function DoctorDashboard() {
     setUploadError(null)
     try {
       await grantPatientReExam(selectedPatient.id, localIsoDate())
+      directory.refresh()
     } catch (err) {
       console.error("Failed to grant a free re-examination:", err)
       setUploadError("Could not grant a free re-examination.")
@@ -292,6 +304,7 @@ export function DoctorDashboard() {
       await recordPatientVisit({
         id: visitId, patientId, dateStr: localIsoDate(), createdAt: new Date().toISOString(),
       })
+      directory.refresh()
       openPatient(patientId, visitId)
     } catch (err) {
       console.error("Failed to record a visit:", err)
@@ -304,6 +317,7 @@ export function DoctorDashboard() {
   async function handleDeletePatient(idToDelete: string) {
     if (selectedId === idToDelete && !openPatient(null)) return
     await deletePatientFromFirestore(idToDelete)
+    directory.remove(idToDelete)
   }
 
   function withGalleryPhotos(
@@ -571,9 +585,9 @@ export function DoctorDashboard() {
             <PatientSearchFilters
               compact
               query={query}
-              onQueryChange={setQuery}
+              onQueryChange={(term) => { setQuery(term); setVisibleCount(60) }}
               status={statusFilter}
-              onStatusChange={setStatusFilter}
+              onStatusChange={(status) => { setStatusFilter(status); setVisibleCount(60) }}
               placeholder="Search by name or phone number..."
             />
             <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => setDiagnosisSearchOpen(true)}>
@@ -582,7 +596,11 @@ export function DoctorDashboard() {
             <div className="mt-3 flex items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">
                 {filtered.length} patient{filtered.length === 1 ? "" : "s"}
+                {directory.refreshing && " · Syncing"}
               </p>
+              <Button variant="ghost" size="sm" disabled={directory.refreshing} onClick={() => directory.refresh(true)}>
+                Refresh
+              </Button>
               <Button size="sm" onClick={() => setAddDialogOpen(true)}>
                 <Plus className="mr-1.5 h-4 w-4" />
                 Add Patient
@@ -591,16 +609,17 @@ export function DoctorDashboard() {
           </div>
 
           <nav className="flex-1 space-y-1.5 overflow-y-auto p-3" aria-label="Patient list">
-            {loadingPatients ? (
+            {directory.error && (
+              <p role="alert" className="px-2 py-2 text-sm text-destructive">{directory.error}</p>
+            )}
+            {directory.loading ? (
               <div className="flex h-32 items-center justify-center">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
               </div>
-            ) : patientsError ? (
-              <p className="px-2 py-6 text-center text-sm text-destructive">{patientsError}</p>
-            ) : filtered.length === 0 ? (
+            ) : filtered.length === 0 && !directory.refreshing ? (
               <p className="px-2 py-6 text-center text-sm text-muted-foreground">No patients found</p>
             ) : (
-              filtered.map((patient) => {
+              filtered.slice(0, visibleCount).map((patient) => {
                 const isActive = patient.id === selectedId
                 return (
                   <div
@@ -631,13 +650,18 @@ export function DoctorDashboard() {
                           )}
                         </span>
                         <span className="block text-xs text-muted-foreground truncate">
-                          Age {patient.age} · {formatDate(patient.lastVisit)}
+                          {formatDate(patient.lastVisit)}
                         </span>
                       </span>
                     </button>
                   </div>
                 )
               })
+            )}
+            {filtered.length > visibleCount && (
+              <Button variant="outline" size="sm" className="w-full" onClick={() => setVisibleCount((count) => count + 60)}>
+                Show more patients
+              </Button>
             )}
           </nav>
         </aside>
@@ -668,11 +692,13 @@ export function DoctorDashboard() {
                       <h2 dir="auto" className="flex flex-wrap items-center gap-2 text-xl font-semibold text-foreground break-words">
                         <span>{selectedPatient.fullName}</span>
                       </h2>
-                      <p dir="auto" className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                        <span>Age {selectedPatient.age}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="min-w-0 truncate">{selectedPatient.job}</span>
-                      </p>
+                      {selectedProfile && (
+                        <p dir="auto" className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                          <span>Age {selectedProfile.age}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="min-w-0 truncate">{selectedProfile.job}</span>
+                        </p>
+                      )}
                       <p className="mt-1.5 inline-flex items-center gap-1 text-sm font-medium text-primary">
                         <CalendarIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         Last Visit: {formatDate(selectedPatient.lastVisit)}
@@ -683,7 +709,7 @@ export function DoctorDashboard() {
                     </div>
                   </div>
                   <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:items-end">
-                    <Button variant="outline" onClick={() => setEditDialogOpen(true)} className="w-full bg-transparent sm:w-auto">
+                    <Button variant="outline" disabled={!selectedProfile} onClick={() => setEditDialogOpen(true)} className="w-full bg-transparent sm:w-auto">
                       <Pencil className="mr-2 h-4 w-4" aria-hidden="true" />
                       Edit Details
                     </Button>
@@ -773,7 +799,7 @@ export function DoctorDashboard() {
 
       <PatientFormDialog
         open={editDialogOpen}
-        patient={selectedPatient}
+        patient={selectedProfile}
         onClose={() => setEditDialogOpen(false)}
         onSubmit={handleEditPatient}
       />
@@ -798,19 +824,19 @@ export function DoctorDashboard() {
         />
       )}
 
-      <DailyLogsDialog
-        open={logsDialogOpen}
-        onClose={() => setLogsDialogOpen(false)}
-        onOpenVisit={(visit) => {
-          if (openPatient(visit.patientId, visit.id)) setLogsDialogOpen(false)
-        }}
-      />
+      {logsDialogOpen && (
+        <DailyLogsDialog
+          open
+          onClose={() => setLogsDialogOpen(false)}
+          onOpenVisit={(visit) => {
+            if (openPatient(visit.patientId, visit.id)) setLogsDialogOpen(false)
+          }}
+        />
+      )}
 
-      <SurgeryCalendarDialog
-        open={calendarDialogOpen}
-        onClose={() => setCalendarDialogOpen(false)}
-        patients={patients}
-      />
+      {calendarDialogOpen && (
+        <SurgeryCalendarDialog open onClose={() => setCalendarDialogOpen(false)} patients={patients} />
+      )}
     </div>
   )
 }

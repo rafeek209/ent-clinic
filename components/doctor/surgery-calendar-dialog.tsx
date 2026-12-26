@@ -15,7 +15,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { subscribeSurgeriesForMonth, scheduleSurgery, type Surgery } from "@/lib/surgeries"
-import { type Patient, formatDate } from "@/lib/patients"
+import { type PatientDirectoryEntry, formatDate } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import { searchByName, searchItems } from "@/lib/search"
 import { ScreenPanel } from "@/components/screen-panel"
@@ -23,7 +23,7 @@ import { ScreenPanel } from "@/components/screen-panel"
 type SurgeryCalendarDialogProps = {
   open: boolean
   onClose: () => void
-  patients: Patient[]
+  patients: PatientDirectoryEntry[]
 }
 
 export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalendarDialogProps) {
