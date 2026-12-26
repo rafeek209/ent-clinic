@@ -75,6 +75,11 @@ class ClinicApi {
             ],
           );
 
+  Future<void> deleteVisitPhoto(String patient, String visit, String photo) =>
+      db.runTransaction<void>((transaction) async {
+        transaction.delete(_photos(patient, visit).doc(photo));
+      }, timeout: _timeout);
+
   Future<List<QueryDocumentSnapshot<Json>>> _visitsOnDay(
     String patient,
     String date,

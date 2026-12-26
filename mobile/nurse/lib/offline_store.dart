@@ -244,6 +244,19 @@ class OfflineStore {
     });
   }
 
+  Future<void> removeVisitPhoto(
+    String uid,
+    String patient,
+    String visit,
+    String photo,
+  ) async {
+    await _db.delete(
+      'visit_photos',
+      where: 'uid = ? AND patient = ? AND visit = ? AND id = ?',
+      whereArgs: [uid, patient, visit, photo],
+    );
+  }
+
   Future<void> _writeVisitPhotos(
     DatabaseExecutor db,
     String uid,

@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button"
 import { MultiImageUpload } from "@/components/doctor/multi-image-upload"
 import { PhotoSourceButtons } from "@/components/doctor/photo-source-buttons"
 import { ScreenPanel } from "@/components/screen-panel"
-import { VisitPrescriptionPhotos } from "@/components/doctor/visit-prescription-photos"
+import { VisitPrescriptionPhotos } from "@/components/visit-prescription-photos"
 import { CloudImage } from "@/components/doctor/cloud-image"
 import type { ImageGalleryField, MedicalRecord } from "@/lib/medical-records"
 import {

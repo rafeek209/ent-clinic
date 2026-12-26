@@ -489,7 +489,9 @@ class _VisitPageState extends State<VisitPage> {
                       context.visitDateLabel(selected?.date ?? today),
                     ),
                   ),
-                if (todayVisit != null && selected?.date == today)
+                if (todayVisit != null &&
+                    selected?.date == today &&
+                    strings.visitRecorded.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(strings.visitRecorded),

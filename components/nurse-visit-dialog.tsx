@@ -5,6 +5,7 @@ import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ScreenPanel } from "@/components/screen-panel"
 import { NursePrescriptionInput } from "@/components/nurse-prescription-input"
+import { VisitPrescriptionPhotos } from "@/components/visit-prescription-photos"
 import { formatDate, type PatientDirectoryEntry } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import type { PatientVisit } from "@/lib/visits"
@@ -30,15 +31,16 @@ export function NurseVisitDialog({
   const [error, setError] = useState<string | null>(null)
   const today = localIsoDate()
   const todayVisit = visits.find((visit) => visit.dateStr === today)
-  const existingVisitId = chosenVisitId || todayVisit?.id || ""
-  const chosenDate = visits.find((visit) => visit.id === existingVisitId)?.dateStr ?? today
+  const selectedVisit = visits.find((visit) => visit.id === chosenVisitId) ?? todayVisit
+  const existingVisitId = selectedVisit?.id
+  const chosenDate = selectedVisit?.dateStr ?? today
 
   async function save(event: React.FormEvent) {
     event.preventDefault()
     setSaving(true)
     setError(null)
     try {
-      await onSave(photos, existingVisitId || undefined)
+      await onSave(photos, existingVisitId)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save this visit.")
       setSaving(false)
@@ -49,7 +51,7 @@ export function NurseVisitDialog({
     <ScreenPanel labelledBy="new-visit-title" onClose={onClose} closeDisabled={saving}>
       <header className="flex items-start justify-between gap-3 border-b border-border p-4">
         <div>
-          <h2 id="new-visit-title" className="text-lg font-semibold">{existingVisitId ? "Add prescription photos" : "New visit"}</h2>
+          <h2 id="new-visit-title" className="text-lg font-semibold">{existingVisitId ? "Prescription photos" : "New visit"}</h2>
           <p className="text-sm text-muted-foreground" dir="auto">{patient.fullName} · {formatDate(chosenDate)}</p>
         </div>
         <Button type="button" variant="ghost" size="icon" aria-label="Close" disabled={saving} onClick={onClose}>
@@ -92,6 +94,9 @@ export function NurseVisitDialog({
               </Button>
             )}
           </details>
+        )}
+        {existingVisitId && (
+          <VisitPrescriptionPhotos key={`${patient.id}/${existingVisitId}`} patientId={patient.id} visitId={existingVisitId} />
         )}
         <NursePrescriptionInput photos={photos} onChange={setPhotos} disabled={saving} />
         <div className="mt-auto flex justify-end gap-2">

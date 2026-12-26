@@ -38,6 +38,8 @@ void main() {
       expect(Theme.of(screen).scaffoldBackgroundColor, const Color(0xff121214));
       expect(find.text('زيارات المريض'), findsOneWidget);
       expect(find.text(name), findsOneWidget);
+      expect(screen.text.appName, 'Fady Clinic');
+      expect(screen.text.visitRecorded, isEmpty);
       expect(screen.text.uploadedPhoto, 'تم الرفع');
       expect(screen.text.pendingPhoto, 'بانتظار الرفع');
     },
@@ -62,7 +64,7 @@ void main() {
     await tester.tap(find.byType(PrescriptionThumbnail));
     await tester.pumpAndSettle();
 
-    expect(find.text('صور الروشتات'), findsOneWidget);
+    expect(find.text('El Roshetta'), findsOneWidget);
     expect(find.byType(InteractiveViewer), findsOneWidget);
   });
 }

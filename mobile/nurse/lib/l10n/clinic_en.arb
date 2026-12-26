@@ -139,5 +139,9 @@
         "type": "int"
       }
     }
-  }
+  },
+  "deletePhoto": "Delete photo",
+  "deletePhotoQuestion": "Delete this prescription photo from the visit?",
+  "photoDeleteOffline": "Connect to the internet to delete the photo.",
+  "photoDeleteFailed": "Could not delete the prescription photo."
 }
