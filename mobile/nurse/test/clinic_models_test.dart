@@ -1,0 +1,81 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nurse/app_update.dart';
+import 'package:nurse/models.dart';
+
+void main() {
+  test('a new visit opens the same 30-day window as the clinic website', () {
+    final first = applyVisitPolicy(
+      null,
+      const PolicyEvent('a', '2026-12-01', '2026-12-01T10:00:00.000Z'),
+    );
+    expect(first.kind, 'regular');
+    expect(first.window.expiresOn, '2026-12-31');
+    final free = applyVisitPolicy(
+      first.window,
+      const PolicyEvent('b', '2026-12-31', '2026-12-31T10:00:00.000Z'),
+    );
+    expect(free.kind, 'free-reexam');
+    expect(free.window.used, isTrue);
+    expect(
+      applyVisitPolicy(
+        free.window,
+        const PolicyEvent('c', '2026-12-31', '2026-12-31T19:00:00.000Z'),
+      ).kind,
+      'regular',
+    );
+    expect(
+      applyVisitPolicy(
+        free.window,
+        const PolicyEvent('d', '2027-01-01', '2027-01-01T10:00:00.000Z'),
+      ).window.expiresOn,
+      '2027-01-31',
+    );
+  });
+
+  test(
+    'delayed offline arrivals replay in order and respect doctor grants',
+    () {
+      final replay = replayVisitPolicy(null, [
+        const PolicyEvent('late', '2026-12-03', '2026-12-03T09:00:00.000Z'),
+        const PolicyEvent('a', '2026-12-01', '2026-12-01T09:00:00.000Z'),
+        const PolicyEvent('b', '2026-12-04', '2026-12-04T09:00:00.000Z'),
+        const PolicyEvent(
+          'grant',
+          '2026-12-06',
+          '2026-12-06T09:00:00.000Z',
+          grant: true,
+        ),
+        const PolicyEvent('c', '2026-12-06', '2026-12-06T09:01:00.000Z'),
+      ]);
+      expect(replay.kinds, {
+        'a': 'regular',
+        'late': 'free-reexam',
+        'b': 'regular',
+        'c': 'free-reexam',
+      });
+      expect(replay.latest.id, 'c');
+    },
+  );
+
+  test(
+    'username aliases and offline name and phone search match the clinic',
+    () {
+      expect(staffEmail('  NurseA '), 'nursea@staff.ent-clinic.invalid');
+      expect(staffEmail('someone@example.com'), isNull);
+      final patient = PatientEntry.read('a', {
+        'fullName': 'أحمد محمود',
+        'phones': [],
+        'phone': '555-0123',
+        'lastVisitDate': '2026-12-01',
+      });
+      expect(findPatients([patient], 'احم'), [patient]);
+      expect(findPatients([patient], '5550123'), [patient]);
+      expect(PatientEntry.read('a', patient.json).name, patient.name);
+    },
+  );
+
+  test('native release versions are compared numerically', () {
+    expect(NurseRelease.compareVersions('2.10.0', '2.9.9'), greaterThan(0));
+    expect(NurseRelease.compareVersions('2.0.0', '2.0.0'), 0);
+  });
+}
