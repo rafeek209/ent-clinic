@@ -65,7 +65,7 @@
       }
     }
   },
-  "freeAvailable": "Free re-examination available",
+  "freeAvailable": "Re-examination available",
   "queuedCheckIn": "Check-in pending sync",
   "patientDetails": "Patient details",
   "fullName": "Full name",
@@ -95,7 +95,7 @@
   "selectVisit": "Visit",
   "visitRecorded": "A visit is already recorded for today. You can add photos to it.",
   "visitKnownOffline": "A visit is already recorded for this date. Connect to open it.",
-  "freeUntil": "Free re-examination available through {date}. Confirmed on sync.",
+  "freeUntil": "Re-examination available through {date}. Confirmed on sync.",
   "@freeUntil": {
     "placeholders": {
       "date": {
@@ -150,5 +150,15 @@
   "reexamVisit": "Re-examination",
   "reexamUnavailable": "The re-examination is no longer available.",
   "recordAsNewVisit": "Record as new visit",
-  "refinePatientSearch": "Type more to narrow your search."
+  "refinePatientSearch": "Type more to narrow your search.",
+  "activeServices": "Active services",
+  "markServicePaid": "Mark paid",
+  "confirmServicePayment": "Confirm that payment was received.",
+  "cancelServicePayment": "Cancel",
+  "servicePaymentRecorded": "Payment recorded.",
+  "serviceChanged": "This service changed or was already paid. Check the list before collecting.",
+  "servicePaymentFailed": "Could not confirm the payment. Check the list before trying again.",
+  "activeServicesLoadFailed": "Could not load active services.",
+  "servicePaymentsNeedConnection": "Connect to load services and record payments.",
+  "noActiveServices": "No services awaiting payment."
 }

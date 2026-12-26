@@ -410,3 +410,13 @@ bool _withinOneEdit(String term, String word) {
   }
   return matched == shorter.length;
 }
+
+class ActiveService {
+  const ActiveService(this.id, this.patientName, this.name, this.price);
+  final String id;
+  final String patientName;
+  final String name;
+  final int price;
+}
+
+class ServiceChanged implements Exception {}

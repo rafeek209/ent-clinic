@@ -2,14 +2,17 @@ import {
   collection,
   addDoc,
   doc,
-  setDoc,
   deleteDoc,
   onSnapshot,
   query,
+  runTransaction,
+  serverTimestamp,
   where,
   Timestamp,
+  type QueryDocumentSnapshot,
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
+import { clinicPaymentDate, readPrice, utcBoundsForClinicMonth } from "@/lib/money"
 
 export type Surgery = {
   id: string
@@ -18,9 +21,25 @@ export type Surgery = {
   description: string
   dateStr: string // "YYYY-MM-DD"
   createdAt: string
+  price: number | null
+  paidAt: Date | null
 }
 
 const SURGERIES_COLLECTION = "surgeries"
+
+function readSurgery(row: QueryDocumentSnapshot): Surgery {
+  const data = row.data()
+  return {
+    id: row.id,
+    patientId: data.patientId || "",
+    patientName: data.patientName || "Unknown Patient",
+    description: data.description || "",
+    dateStr: data.dateStr || "",
+    createdAt: data.createdAt || "",
+    price: readPrice(data.price),
+    paidAt: data.paidAt instanceof Timestamp ? data.paidAt.toDate() : null,
+  }
+}
 
 /**
  * Schedule a new surgery or add a surgery entry to the top-level 'surgeries' collection.
@@ -29,8 +48,10 @@ export async function scheduleSurgery(
   patientId: string,
   patientName: string,
   description: string,
-  dateStr: string
+  dateStr: string,
+  price: number,
 ): Promise<string> {
+  if (readPrice(price) === null) throw new Error("Enter a valid surgery price.")
   const [y, m, d] = dateStr.split("-").map(Number)
   const surgeryDate = y && m && d ? new Date(y, m - 1, d) : new Date()
 
@@ -40,6 +61,7 @@ export async function scheduleSurgery(
     patientName,
     description: description.trim(),
     dateStr,
+    price,
     date: Timestamp.fromDate(surgeryDate),
     createdAt: new Date().toISOString(),
   })
@@ -53,21 +75,36 @@ export async function scheduleSurgery(
 export async function updateSurgery(
   id: string,
   description: string,
-  dateStr: string
+  dateStr: string,
+  price: number,
 ): Promise<void> {
+  if (readPrice(price) === null) throw new Error("Enter a valid surgery price.")
   const [y, m, d] = dateStr.split("-").map(Number)
   const surgeryDate = y && m && d ? new Date(y, m - 1, d) : new Date()
 
   const docRef = doc(db, SURGERIES_COLLECTION, id)
-  await setDoc(
-    docRef,
-    {
+  await runTransaction(db, async (transaction) => {
+    const current = (await transaction.get(docRef)).data()
+    if (!current) throw new Error("This surgery was removed.")
+    if (current.paidAt && current.price !== price) throw new Error("Payment has already been recorded at the previous price.")
+    transaction.update(docRef, {
       description: description.trim(),
       dateStr,
+      price,
       date: Timestamp.fromDate(surgeryDate),
-    },
-    { merge: true }
-  )
+    })
+  })
+}
+
+export async function markSurgeryPaid(surgery: Surgery): Promise<void> {
+  if (surgery.price === null) throw new Error("Set a surgery price before recording payment.")
+  const ref = doc(db, SURGERIES_COLLECTION, surgery.id)
+  await runTransaction(db, async (transaction) => {
+    const current = (await transaction.get(ref)).data()
+    if (!current || current.price !== surgery.price) throw new Error("The surgery price changed.")
+    if (current.paidAt) return
+    transaction.update(ref, { paidAt: serverTimestamp() })
+  })
 }
 
 /**
@@ -91,18 +128,10 @@ export function subscribeSurgeriesForPatient(
 
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snapshot) => {
-      const list: Surgery[] = snapshot.docs.map((docSnap) => {
-        const data = docSnap.data()
-        return {
-          id: docSnap.id,
-          patientId: data.patientId || "",
-          patientName: data.patientName || "Unknown Patient",
-          description: data.description || "",
-          dateStr: data.dateStr || "",
-          createdAt: data.createdAt || new Date().toISOString(),
-        }
-      })
+      if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return
+      const list = snapshot.docs.map(readSurgery)
 
       // Sort by dateStr ascending
       list.sort((a, b) => a.dateStr.localeCompare(b.dateStr))
@@ -137,23 +166,24 @@ export function subscribeSurgeriesForMonth(
 
   return onSnapshot(
     q,
+    { includeMetadataChanges: true },
     (snapshot) => {
-      const list: Surgery[] = snapshot.docs.map((docSnap) => {
-        const data = docSnap.data()
-        return {
-          id: docSnap.id,
-          patientId: data.patientId || "",
-          patientName: data.patientName || "Unknown Patient",
-          description: data.description || "",
-          dateStr: data.dateStr || startStr,
-          createdAt: data.createdAt || new Date().toISOString(),
-        }
-      })
-      callback(list)
+      if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return
+      callback(snapshot.docs.map(readSurgery))
     },
     (err) => {
       console.error("Error subscribing to surgeries collection:", err)
       if (onError) onError(err)
     }
   )
+}
+
+export function watchSurgeryPayments(month: string, onChange: (surgeries: Surgery[]) => void, onError: () => void) {
+  const { start, end } = utcBoundsForClinicMonth(month)
+  const source = query(collection(db, SURGERIES_COLLECTION),
+    where("paidAt", ">=", Timestamp.fromDate(start)), where("paidAt", "<", Timestamp.fromDate(end)))
+  return onSnapshot(source, { includeMetadataChanges: true }, (result) => {
+    if (result.metadata.fromCache || result.metadata.hasPendingWrites) return
+    onChange(result.docs.map(readSurgery).filter((record) => record.paidAt && clinicPaymentDate(record.paidAt).startsWith(month)))
+  }, onError)
 }

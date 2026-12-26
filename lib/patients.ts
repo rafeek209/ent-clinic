@@ -15,6 +15,7 @@ import { localIsoDate } from "@/lib/local-date"
 import { patientVisits, recordPatientVisit, storedLastVisit, storedReExamWindow } from "@/lib/visits"
 import { isReExamAvailable, type ReExamWindow } from "@/lib/re-examinations"
 import { deleteClinicImagesForPatient } from "@/lib/cloud-images"
+import { cancelPendingPatientServices } from "@/lib/clinic-services"
 
 export type PatientDirectoryEntry = {
   id: string
@@ -151,6 +152,7 @@ async function deleteQueryDocs(
  * Delete a patient and the related visits, record, surgeries, and stored photos.
  */
 export async function deletePatientFromFirestore(id: string): Promise<void> {
+  await cancelPendingPatientServices(id)
   const visits = await getDocs(patientVisits(id))
   for (const visit of visits.docs) {
     await deleteQueryDocs(query(collection(visit.ref, "prescriptionPhotos")))
@@ -159,6 +161,7 @@ export async function deletePatientFromFirestore(id: string): Promise<void> {
     await deleteDoc(visit.ref)
   }
   await deleteQueryDocs(query(collection(db, PATIENTS_COLLECTION, id, "reExamGrants")))
+  await deleteQueryDocs(query(collection(db, "medicalRecords", id, "visitCharges")))
 
   try {
     await deleteDoc(doc(db, "medicalRecords", id))

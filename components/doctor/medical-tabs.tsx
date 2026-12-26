@@ -29,14 +29,19 @@ import type { ImageGalleryField, MedicalRecord } from "@/lib/medical-records"
 import {
   scheduleSurgery,
   updateSurgery,
+  markSurgeryPaid,
   deleteSurgery,
   subscribeSurgeriesForPatient,
   type Surgery,
 } from "@/lib/surgeries"
 import { formatDate } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
+import { formatPrice, parsePrice, priceInput } from "@/lib/money"
+import { PatientServices } from "@/components/doctor/patient-services"
+import { VisitCharge } from "@/components/doctor/visit-charge"
+import type { PatientVisit } from "@/lib/visits"
 
-type TabKey = "diagnosis" | "investigations" | "history" | "prescriptions" | "examinations" | "surgery"
+type TabKey = "diagnosis" | "investigations" | "history" | "prescriptions" | "examinations" | "surgery" | "services"
 
 const TABS: { key: TabKey; label: string; icon: typeof FlaskConical }[] = [
   { key: "diagnosis", label: "Diagnosis", icon: FileText },
@@ -45,12 +50,14 @@ const TABS: { key: TabKey; label: string; icon: typeof FlaskConical }[] = [
   { key: "prescriptions", label: "Prescriptions", icon: Pill },
   { key: "examinations", label: "Examinations", icon: Camera },
   { key: "surgery", label: "Surgery", icon: Activity },
+  { key: "services", label: "Services & billing", icon: Pill },
 ]
 
 type MedicalTabsProps = {
   record: MedicalRecord
   diagnosisRequest: number
   patientName?: string
+  visit?: PatientVisit
   previousDiagnoses: { id: string; dateStr: string; diagnosis: string }[]
   onOpenVisit: (visitId: string) => void
   onChange: (record: MedicalRecord) => void
@@ -70,6 +77,7 @@ export function MedicalTabs({
   record,
   diagnosisRequest,
   patientName = "Patient",
+  visit,
   previousDiagnoses,
   onOpenVisit,
   onChange,
@@ -102,6 +110,8 @@ export function MedicalTabs({
   const [editingSurgeryId, setEditingSurgeryId] = useState<string | null>(null)
   const [surgeryDesc, setSurgeryDesc] = useState("")
   const [surgeryDate, setSurgeryDate] = useState(todayStr)
+  const [surgeryPrice, setSurgeryPrice] = useState("")
+  const [payingSurgery, setPayingSurgery] = useState<string | null>(null)
   const [savingSurgery, setSavingSurgery] = useState(false)
   const [surgerySavedMsg, setSurgerySavedMsg] = useState(false)
   const [showForm, setShowForm] = useState(false)
@@ -109,6 +119,7 @@ export function MedicalTabs({
   // Delete confirmation modal state
   const [deletingSurgery, setDeletingSurgery] = useState<Surgery | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
+  const editingPaidSurgery = patientSurgeries.some((item) => item.id === editingSurgeryId && item.paidAt)
 
   // Subscribe to surgeries for active patient
   useEffect(() => {
@@ -135,6 +146,7 @@ export function MedicalTabs({
     setEditingSurgeryId(null)
     setSurgeryDesc("")
     setSurgeryDate(todayStr)
+    setSurgeryPrice("")
     setShowForm(true)
   }
 
@@ -142,6 +154,7 @@ export function MedicalTabs({
     setEditingSurgeryId(s.id)
     setSurgeryDesc(s.description)
     setSurgeryDate(s.dateStr || todayStr)
+    setSurgeryPrice(priceInput(s.price))
     setShowForm(true)
   }
 
@@ -149,20 +162,23 @@ export function MedicalTabs({
     setEditingSurgeryId(null)
     setSurgeryDesc("")
     setSurgeryDate(todayStr)
+    setSurgeryPrice("")
     setShowForm(false)
   }
 
   async function handleSaveSurgery(e: React.FormEvent) {
     e.preventDefault()
-    if (!surgeryDesc.trim() || !surgeryDate) return
+    const price = parsePrice(surgeryPrice)
+    if (!surgeryDesc.trim() || !surgeryDate || price === null) return
 
     setSavingSurgery(true)
+    setSurgeryError(null)
     setSurgerySavedMsg(false)
     try {
       if (editingSurgeryId) {
-        await updateSurgery(editingSurgeryId, surgeryDesc, surgeryDate)
+        await updateSurgery(editingSurgeryId, surgeryDesc, surgeryDate, price)
       } else {
-        await scheduleSurgery(record.patientId, patientName, surgeryDesc, surgeryDate)
+        await scheduleSurgery(record.patientId, patientName, surgeryDesc, surgeryDate, price)
       }
       setSurgerySavedMsg(true)
       handleCancelForm()
@@ -172,6 +188,20 @@ export function MedicalTabs({
       setSurgeryError("Could not save this surgery. Please try again.")
     } finally {
       setSavingSurgery(false)
+    }
+  }
+
+  async function handleSurgeryPayment(surgery: Surgery) {
+    if (surgery.price === null || payingSurgery ||
+      !window.confirm(`Record ${formatPrice(surgery.price)} received for this surgery?`)) return
+    setPayingSurgery(surgery.id)
+    setSurgeryError(null)
+    try {
+      await markSurgeryPaid(surgery)
+    } catch {
+      setSurgeryError("Could not record payment. Check the current surgery price and try again.")
+    } finally {
+      setPayingSurgery(null)
     }
   }
 
@@ -456,6 +486,13 @@ export function MedicalTabs({
           </div>
         )}
 
+        {active === "services" && (
+          <div className="space-y-5">
+            {visit && <VisitCharge visit={visit} />}
+            <PatientServices patientId={record.patientId} patientName={patientName} visitId={record.visitId} />
+          </div>
+        )}
+
         {/* Surgery Tab */}
         {active === "surgery" && (
           <div className="space-y-6">
@@ -516,6 +553,13 @@ export function MedicalTabs({
                   />
                 </div>
 
+                <label className="block max-w-xs space-y-1.5 text-sm font-medium">
+                  <span>Surgery price (EGP)</span>
+                  <input inputMode="decimal" value={surgeryPrice} onChange={(e) => setSurgeryPrice(e.target.value)}
+                    required readOnly={editingPaidSurgery} disabled={savingSurgery}
+                    className="w-full rounded-lg border border-input bg-background px-3 py-2" />
+                </label>
+
                 <div>
                   <label htmlFor="surgery-desc" className="mb-1.5 block text-sm font-medium text-foreground">
                     Surgery Description &amp; Surgical Notes
@@ -543,7 +587,7 @@ export function MedicalTabs({
                   </Button>
                   <Button
                     type="submit"
-                    disabled={savingSurgery || !surgeryDesc.trim() || !surgeryDate}
+                    disabled={savingSurgery || !surgeryDesc.trim() || !surgeryDate || parsePrice(surgeryPrice) === null}
                   >
                     {savingSurgery ? (
                       <>
@@ -583,18 +627,23 @@ export function MedicalTabs({
                     className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-border bg-card p-4 shadow-xs hover:border-primary/40 transition-colors"
                   >
                     <div className="space-y-1 min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
                           <Calendar className="h-3.5 w-3.5" />
                           {formatDate(s.dateStr)}
                         </span>
+                        <span className="text-sm font-medium">{s.price === null ? "Unpriced" : formatPrice(s.price)}</span>
+                        {s.price !== null && <span className="text-xs text-muted-foreground">{s.paidAt ? "Paid" : "Awaiting payment"}</span>}
                       </div>
                       <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap pt-1">
                         {s.description}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-border">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-border">
+                      {s.price !== null && !s.paidAt && (
+                        <Button type="button" size="sm" disabled={Boolean(payingSurgery)} onClick={() => void handleSurgeryPayment(s)}>Mark paid</Button>
+                      )}
                       <Button
                         variant="outline"
                         size="sm"
@@ -635,7 +684,8 @@ export function MedicalTabs({
                     <h3 id="delete-surgery-title" className="text-lg font-semibold text-foreground">Confirm Deletion</h3>
                   </div>
                   <p className="mb-6 text-sm text-muted-foreground">
-                    Are you sure you want to delete this surgery scheduled for <strong className="text-foreground">{formatDate(deletingSurgery.dateStr)}</strong>? This cannot be undone.
+                    Are you sure you want to delete this surgery scheduled for <strong className="text-foreground">{formatDate(deletingSurgery.dateStr)}</strong>?
+                    {deletingSurgery.paidAt && " Its payment will also be removed from earnings."} This cannot be undone.
                   </p>
                   <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
                     <Button
@@ -670,7 +720,7 @@ export function MedicalTabs({
       </div>
 
       {/* Save bar for other tabs */}
-      {active !== "surgery" && (
+      {active !== "surgery" && active !== "services" && (
         <div className="flex justify-end border-t border-border pt-4">
           <Button type="button" disabled={isSaving} onClick={() => onSave(record)} className="w-full sm:w-auto">
             {isSaving ? (

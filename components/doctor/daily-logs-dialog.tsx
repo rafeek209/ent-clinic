@@ -102,7 +102,7 @@ export function DailyLogsDialog({
                     <span className="text-sm text-muted-foreground">
                       {formatDate(visit.dateStr)}
                       {Number.isFinite(created.getTime()) && ` · ${created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
-                      {visit.kind === "free-reexam" && " · Free re-examination"}
+                      {visit.kind === "free-reexam" && " · Re-examination"}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

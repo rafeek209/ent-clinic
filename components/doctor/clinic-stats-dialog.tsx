@@ -1,24 +1,42 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { ScreenPanel } from "@/components/screen-panel"
-import { localIsoDate } from "@/lib/local-date"
+import { VisitRateSettings } from "@/components/doctor/visit-rate-settings"
+import { serviceStatus } from "@/components/doctor/patient-services"
+import { watchServicesForMonth, type ClinicService } from "@/lib/clinic-services"
+import { clinicPaymentDate, formatPrice } from "@/lib/money"
 import { formatDate, type PatientDirectoryEntry } from "@/lib/patients"
-import { subscribeSurgeriesForMonth, type Surgery } from "@/lib/surgeries"
-import { fetchVisitsInRange, type PatientVisit } from "@/lib/visits"
+import { watchSurgeryPayments, subscribeSurgeriesForMonth, type Surgery } from "@/lib/surgeries"
+import { billingKind, watchVisitAdjustments, visitCharge, watchVisitRates, type RateVersion } from "@/lib/visit-billing"
+import { watchVisitsInRange, visitKey, type PatientVisit } from "@/lib/visits"
 
-const cell = "whitespace-nowrap px-3 py-2"
+const cell = "px-3 py-2"
+const pageSize = 60
 
-function tally(visits: PatientVisit[]) {
-  let regular = 0
-  let reexam = 0
-  for (const visit of visits) {
-    const isReexam = visit.kind === "free-reexam"
-    if (isReexam) reexam++
-    else regular++
-  }
-  return { regular, reexam }
+type MonthlyReport = {
+  visits: PatientVisit[]
+  adjustments: Map<string, number>
+  createdServices: ClinicService[]
+  collectedServices: ClinicService[]
+  surgeries: Surgery[]
+  paidSurgeries: Surgery[]
+}
+
+function tableAmount(price: number | null) {
+  return price === null ? "Unpriced" : formatPrice(price)
+}
+
+function ReportTable({ headings, children }: { headings: string[]; children: ReactNode }) {
+  return <div className="overflow-x-auto rounded-lg border border-border">
+    <table className="w-full text-start text-sm">
+      <thead className="bg-muted/50"><tr>{headings.map((heading) =>
+        <th key={heading} scope="col" className={`${cell} whitespace-nowrap text-start`}>{heading}</th>
+      )}</tr></thead>
+      <tbody className="divide-y divide-border">{children}</tbody>
+    </table>
+  </div>
 }
 
 export function ClinicStatsDialog({ patients, onClose, onOpenPatient }: {
@@ -26,106 +44,198 @@ export function ClinicStatsDialog({ patients, onClose, onOpenPatient }: {
   onClose: () => void
   onOpenPatient: (patientId: string) => void
 }) {
-  const [month, setMonth] = useState(() => localIsoDate().slice(0, 7))
-  const [visits, setVisits] = useState<PatientVisit[] | null>(null)
-  const [surgeries, setSurgeries] = useState<Surgery[] | null>(null)
-  const [visitError, setVisitError] = useState(false)
-  const [surgeryError, setSurgeryError] = useState(false)
-  const [visible, setVisible] = useState(60)
+  const [month, setMonth] = useState(() => clinicPaymentDate(new Date()).slice(0, 7))
+  const [report, setReport] = useState<Partial<MonthlyReport>>({})
+  const [rates, setRates] = useState<RateVersion[] | null>(null)
+  const [error, setError] = useState("")
+  const [rateError, setRateError] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+  const [visiblePatients, setVisiblePatients] = useState(pageSize)
+  const [visibleVisits, setVisibleVisits] = useState(pageSize)
+
+  useEffect(() => watchVisitRates(setRates, () => setRateError(true)), [])
 
   useEffect(() => {
-    let current = true
-    setVisits(null)
-    setSurgeries(null)
-    setVisitError(false)
-    setSurgeryError(false)
-    setVisible(60)
+    setReport({})
+    setError("")
+    setVisiblePatients(pageSize)
+    setVisibleVisits(pageSize)
     const [year, number] = month.split("-").map(Number)
-    void fetchVisitsInRange(`${month}-01`, `${month}-31`).then((rows) => {
-      if (current) setVisits(rows)
-    }).catch(() => { if (current) setVisitError(true) })
-    const stop = subscribeSurgeriesForMonth(year, number, setSurgeries, () => setSurgeryError(true))
-    return () => { current = false; stop() }
-  }, [month])
-
-  const patientVisits = useMemo(() => {
-    const groups = new Map<string, PatientVisit[]>()
-    for (const visit of visits ?? []) {
-      const group = groups.get(visit.patientId) ?? []
-      group.push(visit)
-      groups.set(visit.patientId, group)
+    const start = `${month}-01`
+    const end = `${month}-31`
+    function update<Key extends keyof MonthlyReport>(key: Key) {
+      return (value: MonthlyReport[Key]) => setReport((previous) => ({ ...previous, [key]: value }))
     }
-    return groups
-  }, [visits])
-  const summaries = useMemo(() => patients.map((patient) => {
-    const patientHistory = patientVisits.get(patient.id) ?? []
-    return { patient, count: patientHistory.length, ...tally(patientHistory) }
-  }).sort((a, b) => b.count - a.count || a.patient.fullName.localeCompare(b.patient.fullName)), [patients, patientVisits])
-  const totals = tally(visits ?? [])
-  const surgeryCounts = new Map<string, number>()
-  for (const surgery of surgeries ?? []) {
-    surgeryCounts.set(surgery.patientId, (surgeryCounts.get(surgery.patientId) ?? 0) + 1)
-  }
+    const unavailable = () => setError("Could not load the monthly report.")
+    const subscriptions = [
+      watchVisitsInRange(start, end, update("visits"), unavailable),
+      watchVisitAdjustments(start, end, update("adjustments"), unavailable),
+      watchServicesForMonth(month, "createdAt", update("createdServices"), unavailable),
+      watchServicesForMonth(month, "paidAt", update("collectedServices"), unavailable),
+      watchSurgeryPayments(month, update("paidSurgeries"), unavailable),
+      subscribeSurgeriesForMonth(year, number, update("surgeries"), unavailable),
+    ]
+    return () => subscriptions.forEach((unsubscribe) => unsubscribe())
+  }, [month, refresh])
+
+  const data = useMemo(() => {
+    const { adjustments, visits, surgeries, paidSurgeries, createdServices, collectedServices } = report
+    if (!rates || !adjustments || !visits || !surgeries || !paidSurgeries || !createdServices || !collectedServices) return null
+    let regular = 0
+    let reexam = 0
+    let regularRevenue = 0
+    let reexamRevenue = 0
+    const patientTotals = new Map<string, { regular: number; reexam: number; surgery: number; service: number; earned: number }>()
+    function totalsFor(id: string) {
+      const totals = patientTotals.get(id) ?? { regular: 0, reexam: 0, surgery: 0, service: 0, earned: 0 }
+      patientTotals.set(id, totals)
+      return totals
+    }
+
+    const visitRows = visits.map((visit) => {
+      const price = visitCharge(visit, rates, adjustments.get(visitKey(visit)))
+      const totals = totalsFor(visit.patientId)
+      if (billingKind(visit) === "free-reexam") {
+        reexam++
+        totals.reexam++
+        reexamRevenue += price ?? 0
+      } else {
+        regular++
+        totals.regular++
+        regularRevenue += price ?? 0
+      }
+      totals.earned += price ?? 0
+      return { visit, price }
+    }).sort((a, b) => b.visit.dateStr.localeCompare(a.visit.dateStr) || b.visit.createdAt.localeCompare(a.visit.createdAt))
+
+    for (const item of surgeries) totalsFor(item.patientId).surgery++
+    for (const item of createdServices) totalsFor(item.patientId).service++
+    let surgeryRevenue = 0
+    for (const item of paidSurgeries) {
+      totalsFor(item.patientId).earned += item.price ?? 0
+      surgeryRevenue += item.price ?? 0
+    }
+    let serviceRevenue = 0
+    for (const item of collectedServices) {
+      totalsFor(item.patientId).earned += item.price
+      serviceRevenue += item.price
+    }
+
+    const surgeryRows = [...new Map([...surgeries, ...paidSurgeries].map((item) => [item.id, item])).values()]
+      .sort((a, b) => b.dateStr.localeCompare(a.dateStr))
+    const serviceRows = [...new Map([...createdServices, ...collectedServices].map((item) => [item.id, item])).values()]
+      .sort((a, b) => +b.createdAt - +a.createdAt)
+    const patientRows = [...patients].sort((a, b) => {
+      const first = patientTotals.get(a.id)
+      const second = patientTotals.get(b.id)
+      const visitCount = (row: typeof first) => row ? row.regular + row.reexam : 0
+      return visitCount(second) - visitCount(first) || a.fullName.localeCompare(b.fullName)
+    })
+
+    return {
+      regular, reexam, visitRows, surgeryRows, serviceRows, patientRows, patientTotals,
+      seen: new Set(visits.map((visit) => visit.patientId)).size,
+      surgeriesScheduled: surgeries.length, surgeriesPaid: paidSurgeries.length,
+      servicesCreated: createdServices.length, servicesPaid: collectedServices.length,
+      regularRevenue, reexamRevenue, surgeryRevenue, serviceRevenue,
+      totalRevenue: regularRevenue + reexamRevenue + surgeryRevenue + serviceRevenue,
+    }
+  }, [patients, rates, report])
 
   return (
-    <ScreenPanel labelledBy="clinic-stats-title" onClose={onClose} maxWidthClass="md:max-w-4xl">
+    <ScreenPanel labelledBy="clinic-stats-title" onClose={onClose} maxWidthClass="md:max-w-5xl">
       <header className="flex items-center justify-between border-b border-border p-4">
         <h2 id="clinic-stats-title" className="text-lg font-semibold">Clinic Stats</h2>
         <Button type="button" variant="outline" onClick={onClose}>Close</Button>
       </header>
       <div className="flex-1 space-y-5 overflow-auto p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-sm font-medium">
             Month
             <input type="month" value={month} onChange={(event) => {
               if (event.target.value) setMonth(event.target.value)
             }} className="rounded border border-input bg-background p-2" />
           </label>
+          <Button type="button" variant="outline" size="sm" onClick={() => setRefresh((previous) => previous + 1)}>Refresh</Button>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          {[
-            ["Patients seen", visits && patientVisits.size],
-            ["Total visits", visits && visits.length],
-            ["New visits", visits && totals.regular],
-            ["Re-examinations", visits && totals.reexam],
-            ["Surgery entries", surgeries && surgeries.length],
-          ].map(([label, value]) => <div key={label} className="rounded-lg border border-border bg-muted/20 p-3 text-sm">
-            <span className="block text-muted-foreground">{label}</span><strong className="text-xl">{value ?? "—"}</strong>
-          </div>)}
-        </div>
-        <section className="space-y-2">
-          <h3 className="font-semibold">Patients and visits</h3>
-          {visitError ? <p role="alert" className="text-sm text-destructive">Could not load visits.</p> : !visits ? <p role="status" className="text-sm">Loading visits…</p> :
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full text-start text-sm">
-                <thead className="bg-muted/50"><tr>{["Patient", "Location", "Last visit", "New visits", "Re-examinations", "Total visits", "Surgeries"].map((title) => <th key={title} scope="col" className={cell}>{title}</th>)}</tr></thead>
-                <tbody className="divide-y divide-border">
-                  {summaries.slice(0, visible).map(({ patient, regular, reexam, count }) => <tr key={patient.id}>
-                    <td className={cell}><button type="button" className="font-medium text-primary hover:underline" dir="auto" onClick={() => onOpenPatient(patient.id)}>{patient.fullName}</button></td>
-                    <td className={cell} dir="auto">{patient.address || "—"}</td>
-                    <td className={cell}>{formatDate(patient.lastVisit)}</td>
-                    <td className={cell}>{regular}</td><td className={cell}>{reexam}</td><td className={cell}>{count}</td>
-                    <td className={cell}>{surgeries ? surgeryCounts.get(patient.id) ?? 0 : "—"}</td>
-                  </tr>)}
-                </tbody>
-              </table>
-            </div>}
-          {visits && summaries.length > visible && <Button type="button" variant="outline" onClick={() => setVisible((previous) => previous + 60)}>Show more patients</Button>}
-        </section>
-        <section className="space-y-2">
-          <h3 className="font-semibold">Surgeries</h3>
-          {surgeryError ? <p role="alert" className="text-sm text-destructive">Could not load surgeries.</p> : !surgeries ? <p role="status" className="text-sm">Loading surgeries…</p>
-          : surgeries.length === 0 ? <p className="text-sm text-muted-foreground">No surgery entries this month.</p> :
-            <div className="overflow-x-auto rounded-lg border border-border">
-              <table className="w-full text-start text-sm">
-                <thead className="bg-muted/50"><tr>{["Date", "Patient", "Procedure"].map((title) => <th key={title} scope="col" className={cell}>{title}</th>)}</tr></thead>
-                <tbody className="divide-y divide-border">{surgeries.map((entry) => <tr key={entry.id}>
-                  <td className={cell}>{formatDate(entry.dateStr)}</td><td className={cell} dir="auto">{entry.patientName}</td>
-                  <td className="min-w-32 whitespace-pre-wrap px-3 py-2" dir="auto">{entry.description}</td>
-                </tr>)}</tbody>
-              </table>
-            </div>}
-        </section>
+        {rates && <VisitRateSettings rate={rates.at(-1)} />}
+        {rateError && <p role="alert" className="text-sm text-destructive">Could not load visit rates.</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {!data && !error && !rateError && <p role="status" className="text-sm text-muted-foreground">Loading monthly report…</p>}
+        {data && <>
+          <section className="space-y-2">
+            <h3 className="font-semibold">Recorded earnings</h3>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              {[
+                ["Total", data.totalRevenue],
+                ["New visits", data.regularRevenue],
+                ["Re-examinations", data.reexamRevenue],
+                ["Surgery payments", data.surgeryRevenue],
+                ["Service payments", data.serviceRevenue],
+              ].map(([label, amount]) => <div key={label} className="rounded-lg border border-border bg-muted/20 p-3">
+                <span className="block text-sm text-muted-foreground">{label}</span>
+                <strong className="text-lg tabular-nums">{formatPrice(Number(amount))}</strong>
+              </div>)}
+            </div>
+            <p className="text-sm text-muted-foreground">Visit charges count on the visit date. Surgery and service earnings count on the payment date.</p>
+          </section>
+          <section className="space-y-2">
+            <h3 className="font-semibold">Patients and visits</h3>
+            <p className="text-sm text-muted-foreground">{data.seen} patients seen · {data.regular} new visits · {data.reexam} re-examinations</p>
+            <ReportTable headings={["Patient", "Location", "Last visit", "New visits", "Re-examinations", "Total visits", "Surgeries", "Services", "Recorded earnings"]}>
+              {data.patientRows.slice(0, visiblePatients).map((patient) => {
+                const totals = data.patientTotals.get(patient.id)
+                const regular = totals?.regular ?? 0
+                const reexam = totals?.reexam ?? 0
+                return <tr key={patient.id}>
+                  <td className={cell}><button type="button" className="text-start font-medium text-primary hover:underline" dir="auto" onClick={() => onOpenPatient(patient.id)}>{patient.fullName}</button></td>
+                  <td className={cell} dir="auto">{patient.address || "—"}</td>
+                  <td className={`${cell} whitespace-nowrap`}>{formatDate(patient.lastVisit)}</td>
+                  <td className={cell}>{regular}</td><td className={cell}>{reexam}</td><td className={cell}>{regular + reexam}</td>
+                  <td className={cell}>{totals?.surgery ?? 0}</td><td className={cell}>{totals?.service ?? 0}</td>
+                  <td className={`${cell} whitespace-nowrap`}>{formatPrice(totals?.earned ?? 0)}</td>
+                </tr>
+              })}
+            </ReportTable>
+            {data.patientRows.length > visiblePatients && <Button type="button" size="sm" variant="outline" onClick={() => setVisiblePatients((previous) => previous + pageSize)}>Show more patients</Button>}
+          </section>
+          <section className="space-y-2">
+            <h3 className="font-semibold">Visit charges</h3>
+            {data.visitRows.length ? <ReportTable headings={["Visit date", "Patient", "Visit type", "Charge"]}>
+              {data.visitRows.slice(0, visibleVisits).map(({ visit, price }) => <tr key={visitKey(visit)}>
+                <td className={cell}>{formatDate(visit.dateStr)}</td><td className={cell} dir="auto">{visit.patientName}</td>
+                <td className={cell}>{billingKind(visit) === "free-reexam" ? "Re-examination" : "New visit"}</td>
+                <td className={cell}>{tableAmount(price)}</td>
+              </tr>)}
+            </ReportTable> : <p className="text-sm text-muted-foreground">No visits this month.</p>}
+            {data.visitRows.length > visibleVisits && <Button type="button" size="sm" variant="outline" onClick={() => setVisibleVisits((previous) => previous + pageSize)}>Show more visits</Button>}
+          </section>
+          <section className="space-y-2">
+            <h3 className="font-semibold">Surgeries</h3>
+            <p className="text-sm text-muted-foreground">{data.surgeriesScheduled} scheduled · {data.surgeriesPaid} paid this month</p>
+            {data.surgeryRows.length ? <ReportTable headings={["Surgery date", "Patient", "Procedure", "Price", "Payment"]}>
+              {data.surgeryRows.map((entry) => <tr key={entry.id}>
+                <td className={cell}>{formatDate(entry.dateStr)}</td><td className={cell} dir="auto">{entry.patientName}</td>
+                <td className={`${cell} min-w-32 whitespace-pre-wrap`} dir="auto">{entry.description}</td>
+                <td className={`${cell} whitespace-nowrap`}>{tableAmount(entry.price)}</td>
+                <td className={`${cell} whitespace-nowrap`}>{entry.paidAt ? formatDate(clinicPaymentDate(entry.paidAt)) : entry.price === null ? "—" : "Awaiting payment"}</td>
+              </tr>)}
+            </ReportTable> : <p className="text-sm text-muted-foreground">No surgeries scheduled or paid this month.</p>}
+          </section>
+          <section className="space-y-2">
+            <h3 className="font-semibold">Services</h3>
+            <p className="text-sm text-muted-foreground">{data.servicesCreated} added · {data.servicesPaid} paid this month</p>
+            {data.serviceRows.length ? <ReportTable headings={["Added", "Patient", "Service", "Price", "Status", "Paid date"]}>
+              {data.serviceRows.map((entry) => <tr key={entry.id}>
+                <td className={cell}>{formatDate(clinicPaymentDate(entry.createdAt))}</td>
+                <td className={cell} dir="auto">{entry.patientName}</td><td className={cell} dir="auto">{entry.name}</td>
+                <td className={`${cell} whitespace-nowrap`}>{formatPrice(entry.price)}</td>
+                <td className={cell}>{serviceStatus[entry.status]}</td>
+                <td className={cell}>{entry.paidAt ? formatDate(clinicPaymentDate(entry.paidAt)) : "—"}</td>
+              </tr>)}
+            </ReportTable> : <p className="text-sm text-muted-foreground">No services added or paid this month.</p>}
+          </section>
+        </>}
       </div>
     </ScreenPanel>
   )

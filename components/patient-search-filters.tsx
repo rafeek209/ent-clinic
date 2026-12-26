@@ -42,17 +42,17 @@ export function PatientSearchFilters({
 
       <label className="block">
         <span className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Free re-examination
+          Re-examination
         </span>
         <select
           value={status}
           onChange={(e) => onStatusChange(e.target.value as PatientStatusFilter)}
           className={selectClass}
-          aria-label="Filter by free re-examination"
+          aria-label="Filter by re-examination"
         >
           <option value="all">All patients</option>
-          <option value="free-reexam">Has free re-examination</option>
-          <option value="regular">No free re-examination</option>
+          <option value="free-reexam">Has re-examination</option>
+          <option value="regular">No re-examination</option>
         </select>
       </label>
     </div>

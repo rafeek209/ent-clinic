@@ -48,6 +48,49 @@ class ClinicApi {
       .update({...values, 'directoryUpdatedAt': FieldValue.serverTimestamp()})
       .timeout(_timeout);
 
+  Stream<({List<ActiveService> services, bool fresh})> watchActiveServices() =>
+      db
+          .collection('activeServices')
+          .snapshots(includeMetadataChanges: true)
+          .map(
+            (snapshot) => (
+              fresh:
+                  !snapshot.metadata.isFromCache &&
+                  !snapshot.metadata.hasPendingWrites,
+              services: [
+                for (final document in snapshot.docs)
+                  ActiveService(
+                    document.id,
+                    document.data()['patientName'] as String,
+                    document.data()['name'] as String,
+                    document.data()['price'] as int,
+                  ),
+              ],
+            ),
+          );
+
+  Future<void> recordServicePayment(ActiveService service) {
+    final uid = auth.currentUser?.uid;
+    if (uid == null) throw StateError('Sign in to record a payment.');
+    final active = db.collection('activeServices').doc(service.id);
+    final record = db.collection('clinicServices').doc(service.id);
+    return db.runTransaction<void>((transaction) async {
+      final data = (await transaction.get(active)).data();
+      if (data == null ||
+          data['name'] != service.name ||
+          data['patientName'] != service.patientName ||
+          data['price'] != service.price) {
+        throw ServiceChanged();
+      }
+      transaction.update(record, {
+        'status': 'paid',
+        'paidAt': FieldValue.serverTimestamp(),
+        'paidBy': uid,
+      });
+      transaction.delete(active);
+    }, timeout: _timeout);
+  }
+
   Stream<List<VisitEntry>> watchVisits(String patient) => _visits(patient)
       .snapshots(includeMetadataChanges: true)
       .where(
@@ -379,6 +422,7 @@ class ClinicApi {
               'date': Timestamp.fromDate(date),
               'createdAt': job.createdAt,
               'kind': kind,
+              'recordedKind': kind,
               if (job.requestedKind != null) 'requestedKind': job.requestedKind,
             });
             if (replay != null) {

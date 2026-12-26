@@ -15,6 +15,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { subscribeSurgeriesForMonth, scheduleSurgery, type Surgery } from "@/lib/surgeries"
+import { parsePrice, formatPrice } from "@/lib/money"
 import { type PatientDirectoryEntry, formatDate } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import { searchByName, searchItems } from "@/lib/search"
@@ -42,6 +43,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
   const [patientSearch, setPatientSearch] = useState("")
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const [surgeryDesc, setSurgeryDesc] = useState("")
+  const [surgeryPrice, setSurgeryPrice] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [dayQuery, setDayQuery] = useState("")
   const [calendarError, setCalendarError] = useState<string | null>(null)
@@ -137,7 +139,8 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
 
   async function handleScheduleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!selectedPatientId || !selectedPatientObj || !surgeryDesc.trim()) return
+    const price = parsePrice(surgeryPrice)
+    if (!selectedPatientId || !selectedPatientObj || !surgeryDesc.trim() || price === null) return
 
     setSubmitting(true)
     setScheduleError(null)
@@ -146,10 +149,12 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
         selectedPatientObj.id,
         selectedPatientObj.fullName,
         surgeryDesc,
-        selectedDateStr
+        selectedDateStr,
+        price,
       )
       setShowScheduleForm(false)
       setSurgeryDesc("")
+      setSurgeryPrice("")
       setSelectedPatientId("")
       setPatientSearch("")
     } catch (err) {
@@ -400,6 +405,12 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
                   />
                 </div>
 
+                <label className="block space-y-1 text-xs font-medium">
+                  <span>Surgery price (EGP)</span>
+                  <input inputMode="decimal" required value={surgeryPrice} onChange={(event) => setSurgeryPrice(event.target.value)}
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm" />
+                </label>
+
                 {scheduleError && (
                   <p className="text-xs text-destructive">{scheduleError}</p>
                 )}
@@ -418,7 +429,7 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
                   <Button
                     type="submit"
                     size="sm"
-                    disabled={submitting || !selectedPatientId || !surgeryDesc.trim()}
+                    disabled={submitting || !selectedPatientId || !surgeryDesc.trim() || parsePrice(surgeryPrice) === null}
                     className="text-xs"
                   >
                     {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Confirm Surgery"}
@@ -459,12 +470,13 @@ export function SurgeryCalendarDialog({ open, onClose, patients }: SurgeryCalend
                           {s.patientName}
                         </span>
                         <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                          Scheduled
+                          {s.paidAt ? "Paid" : "Scheduled"}
                         </span>
                       </div>
                       <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">
                         {s.description}
                       </p>
+                      {s.price !== null && <p className="text-xs font-medium">{formatPrice(s.price)}</p>}
                     </div>
                   ))
                 )}

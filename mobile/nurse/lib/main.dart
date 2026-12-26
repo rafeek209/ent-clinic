@@ -13,6 +13,7 @@ import 'l10n/generated/clinic_localizations.dart';
 import 'models.dart';
 import 'nurse_session.dart';
 import 'offline_store.dart';
+import 'service_queue.dart';
 import 'update_notice.dart';
 import 'visit_screens.dart';
 
@@ -324,13 +325,23 @@ class DirectoryPage extends StatefulWidget {
 }
 
 class _DirectoryPageState extends State<DirectoryPage> {
-  String query = '';
+  final search = TextEditingController();
+  bool showServices = false;
+
+  @override
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
     final strings = context.text;
-    final results = findPatients(session.patients, query);
+    final query = search.text;
+    final results = showServices
+        ? const <PatientEntry>[]
+        : findPatients(session.patients, query);
     final searching = normalizePatientSearch(query).isNotEmpty;
     final shown = searching ? results.take(20).toList() : results;
 
@@ -354,141 +365,183 @@ class _DirectoryPageState extends State<DirectoryPage> {
           const ClinicSettingsMenu(),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => PatientFormPage(session: session),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: showServices ? 1 : 0,
+        onDestinationSelected: (index) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => showServices = index == 1);
+        },
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.event_available_outlined),
+            label: strings.availableReexams,
           ),
-        ),
-        icon: const Icon(Icons.person_add_alt_1_outlined),
-        label: Text(strings.newPatient),
+          NavigationDestination(
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: strings.activeServices,
+          ),
+        ],
       ),
+      floatingActionButton: showServices
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => PatientFormPage(session: session),
+                ),
+              ),
+              icon: const Icon(Icons.person_add_alt_1_outlined),
+              label: Text(strings.newPatient),
+            ),
       body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: showServices
+            ? Column(
                 children: [
-                  UpdateNotice(updates: widget.updates),
-                  TextField(
-                    onChanged: (value) => setState(() => query = value),
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search),
-                      labelText: strings.searchPatients,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: UpdateNotice(updates: widget.updates),
+                  ),
+                  Expanded(
+                    child: ServiceQueue(
+                      api: session.api,
+                      online: session.online,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    searching
-                        ? strings.patientCount(results.length)
-                        : strings.availableReexams,
-                  ),
-                  if (searching && results.length > shown.length)
-                    Text(strings.refinePatientSearch),
-                  if (session.syncing) const LinearProgressIndicator(),
+                ],
+              )
+            : Column(
+                children: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Text(
-                      [
-                        if (session.pending.isNotEmpty)
-                          strings.pendingCount(session.pending.length),
-                        if (session.syncFailed)
-                          strings.syncFailed
-                        else if (session.online)
-                          strings.connected
-                        else if (session.directory?.fullSync == null &&
-                            session.directory != null)
-                          strings.partialDirectory
-                        else
-                          strings.offline,
-                      ].join(' · '),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        UpdateNotice(updates: widget.updates),
+                        TextField(
+                          controller: search,
+                          onChanged: (_) => setState(() {}),
+                          decoration: InputDecoration(
+                            prefixIcon: const Icon(Icons.search),
+                            labelText: strings.searchPatients,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          searching
+                              ? strings.patientCount(results.length)
+                              : strings.availableReexams,
+                        ),
+                        if (searching && results.length > shown.length)
+                          Text(strings.refinePatientSearch),
+                        if (session.syncing) const LinearProgressIndicator(),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            [
+                              if (session.pending.isNotEmpty)
+                                strings.pendingCount(session.pending.length),
+                              if (session.syncFailed)
+                                strings.syncFailed
+                              else if (session.online)
+                                strings.connected
+                              else if (session.directory?.fullSync == null &&
+                                  session.directory != null)
+                                strings.partialDirectory
+                              else
+                                strings.offline,
+                            ].join(' · '),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 88),
+                      itemCount:
+                          (session.reexamConflicts.isEmpty ? 0 : 1) +
+                          (shown.isEmpty ? 1 : shown.length),
+                      itemBuilder: (context, index) {
+                        final hasConflicts = session.reexamConflicts.isNotEmpty;
+                        if (hasConflicts && index == 0) {
+                          return ExpansionTile(
+                            title: Text(
+                              strings.pendingCount(
+                                session.reexamConflicts.length,
+                              ),
+                            ),
+                            children: [
+                              for (final job in session.reexamConflicts)
+                                ListTile(
+                                  title: Text(job.patientName),
+                                  subtitle: Text(strings.reexamUnavailable),
+                                  trailing: TextButton(
+                                    onPressed: () async {
+                                      try {
+                                        await session.chooseNewVisit(job);
+                                      } catch (_) {
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                                SnackBar(
+                                                  content: Text(
+                                                    strings.visitSaveFailed,
+                                                  ),
+                                                ),
+                                              );
+                                        }
+                                      }
+                                    },
+                                    child: Text(strings.recordAsNewVisit),
+                                  ),
+                                ),
+                            ],
+                          );
+                        }
+                        if (shown.isEmpty) {
+                          return Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Center(
+                              child: Text(
+                                session.syncing
+                                    ? strings.loadingPatients
+                                    : strings.noPatients,
+                              ),
+                            ),
+                          );
+                        }
+                        final patient = shown[index - (hasConflicts ? 1 : 0)];
+                        return Card(
+                          child: ListTile(
+                            leading: const CircleAvatar(
+                              child: Icon(Icons.person_outline),
+                            ),
+                            title: Text(patient.name),
+                            subtitle: Text(
+                              [
+                                if (patient.address.isNotEmpty) patient.address,
+                                if (patient.freeReExam) strings.freeAvailable,
+                                if (patient.pending) strings.queuedCheckIn,
+                              ].join(' · '),
+                            ),
+                            trailing: const Icon(Icons.navigate_next),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => VisitPage(
+                                  session: session,
+                                  patient: patient,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
               ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 88),
-                itemCount:
-                    (session.reexamConflicts.isEmpty ? 0 : 1) +
-                    (shown.isEmpty ? 1 : shown.length),
-                itemBuilder: (context, index) {
-                  final hasConflicts = session.reexamConflicts.isNotEmpty;
-                  if (hasConflicts && index == 0) {
-                    return ExpansionTile(
-                      title: Text(
-                        strings.pendingCount(session.reexamConflicts.length),
-                      ),
-                      children: [
-                        for (final job in session.reexamConflicts)
-                          ListTile(
-                            title: Text(job.patientName),
-                            subtitle: Text(strings.reexamUnavailable),
-                            trailing: TextButton(
-                              onPressed: () async {
-                                try {
-                                  await session.chooseNewVisit(job);
-                                } catch (_) {
-                                  if (context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(strings.visitSaveFailed),
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                              child: Text(strings.recordAsNewVisit),
-                            ),
-                          ),
-                      ],
-                    );
-                  }
-                  if (shown.isEmpty) {
-                    return Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Center(
-                        child: Text(
-                          session.syncing
-                              ? strings.loadingPatients
-                              : strings.noPatients,
-                        ),
-                      ),
-                    );
-                  }
-                  final patient = shown[index - (hasConflicts ? 1 : 0)];
-                  return Card(
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        child: Icon(Icons.person_outline),
-                      ),
-                      title: Text(patient.name),
-                      subtitle: Text(
-                        [
-                          if (patient.address.isNotEmpty) patient.address,
-                          if (patient.freeReExam) strings.freeAvailable,
-                          if (patient.pending) strings.queuedCheckIn,
-                        ].join(' · '),
-                      ),
-                      trailing: const Icon(Icons.navigate_next),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              VisitPage(session: session, patient: patient),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

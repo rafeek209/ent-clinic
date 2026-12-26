@@ -111,6 +111,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (uid) await clearNurseDirectory(uid).catch(console.error)
       setRole(null)
       setRoleError(null)
+      // Clear the current document's in-memory financial and medical data on a shared workstation.
+      if (role === "doctor") window.location.reload()
     } catch (error) {
       console.error("Error signing out:", error)
     }

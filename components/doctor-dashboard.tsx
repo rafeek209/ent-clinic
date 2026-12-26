@@ -50,6 +50,7 @@ const MedicalTabs = dynamic(
 const DailyLogsDialog = dynamic(() => import("@/components/doctor/daily-logs-dialog").then((module) => module.DailyLogsDialog))
 const ClinicStatsDialog = dynamic(() => import("@/components/doctor/clinic-stats-dialog").then((module) => module.ClinicStatsDialog))
 const SurgeryCalendarDialog = dynamic(() => import("@/components/doctor/surgery-calendar-dialog").then((module) => module.SurgeryCalendarDialog))
+const PatientServices = dynamic(() => import("@/components/doctor/patient-services").then((module) => module.PatientServices))
 
 export function DoctorDashboard() {
   // 1. Call all React Hooks at the very top level before any conditional returns
@@ -75,6 +76,7 @@ export function DoctorDashboard() {
   const [choosingVisit, setChoosingVisit] = useState(false)
   const [chosenKind, setChosenKind] = useState<VisitKind | null>(null)
   const [statsOpen, setStatsOpen] = useState(false)
+  const [servicesOpen, setServicesOpen] = useState(false)
   const [removingVisit, setRemovingVisit] = useState(false)
   const recordKey = selectedId && (selectedVisitId || legacyOpen)
     ? `${selectedId}/${selectedVisitId ?? "legacy"}`
@@ -294,8 +296,8 @@ export function DoctorDashboard() {
       await grantPatientReExam(selectedPatient.id, localIsoDate())
       directory.refresh()
     } catch (err) {
-      console.error("Failed to grant a free re-examination:", err)
-      setUploadError("Could not grant a free re-examination.")
+      console.error("Failed to grant a re-examination:", err)
+      setUploadError("Could not grant a re-examination.")
     } finally {
       setUpdatingFreeExam(false)
     }
@@ -680,7 +682,7 @@ export function DoctorDashboard() {
                         <span className="flex items-center gap-1.5 font-medium text-foreground text-sm">
                           <span dir="auto" className="truncate">{patient.fullName}</span>
                           {patient.freeReExam && (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-label="Free Re-Exam Approved" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" aria-label="Re-examination available" />
                           )}
                         </span>
                         <span className="block text-xs text-muted-foreground truncate">
@@ -756,19 +758,22 @@ export function DoctorDashboard() {
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-4 py-2.5">
                   <span className="text-sm">
                     {selectedPatient.freeReExam
-                      ? `Free re-examination available through ${formatDate(selectedPatient.reExamWindow?.expiresOn)}`
-                      : "No free re-examination available"}
+                      ? `Re-examination available through ${formatDate(selectedPatient.reExamWindow?.expiresOn)}`
+                      : "No re-examination available"}
                   </span>
                   <div className="flex flex-wrap gap-2">
                     {!selectedPatient.freeReExam && (
                       <Button type="button" variant="outline" size="sm" disabled={updatingFreeExam || creatingVisit} onClick={handleGrantFreeReExam}>
-                        Grant free re-examination
+                        Grant re-examination
                       </Button>
                     )}
                     {!recordKey && (
-                      <Button type="button" size="sm" disabled={creatingVisit || updatingFreeExam} onClick={() => { setChosenKind(null); setChoosingVisit(true); setUploadError(null) }}>
-                        <Plus className="size-4" /> New visit
-                      </Button>
+                      <>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setServicesOpen(true)}>Services</Button>
+                        <Button type="button" size="sm" disabled={creatingVisit || updatingFreeExam} onClick={() => { setChosenKind(null); setChoosingVisit(true); setUploadError(null) }}>
+                          <Plus className="size-4" /> New visit
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -810,6 +815,7 @@ export function DoctorDashboard() {
                     diagnosisRequest={diagnosisRequest}
                     record={activeRecord}
                     patientName={selectedPatient.fullName}
+                    visit={selectedVisit}
                     previousDiagnoses={(visitHistory ?? []).flatMap((visit) => {
                       const note = visitNotes.find((item) => item.visitId === visit.id)
                       if (visit.id === selectedVisitId) return []
@@ -883,6 +889,18 @@ export function DoctorDashboard() {
       {statsOpen && <ClinicStatsDialog patients={patients} onClose={() => setStatsOpen(false)} onOpenPatient={(id) => {
         if (openPatient(id)) setStatsOpen(false)
       }} />}
+
+      {servicesOpen && selectedPatient && (
+        <ScreenPanel labelledBy="doctor-patient-services" onClose={() => setServicesOpen(false)}>
+          <header className="flex items-center justify-between gap-3 border-b border-border p-4">
+            <h2 id="doctor-patient-services" className="font-semibold"><bdi>{selectedPatient.fullName}</bdi></h2>
+            <Button type="button" variant="outline" onClick={() => setServicesOpen(false)}>Close</Button>
+          </header>
+          <div className="overflow-auto p-4">
+            <PatientServices key={selectedPatient.id} patientId={selectedPatient.id} patientName={selectedPatient.fullName} visitId={null} />
+          </div>
+        </ScreenPanel>
+      )}
 
       {choosingVisit && selectedPatient && (() => {
         const eligible = isReExamAvailable(selectedPatient.reExamWindow ?? null, localIsoDate())

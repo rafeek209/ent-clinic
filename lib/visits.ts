@@ -35,6 +35,7 @@ export type PatientVisit = {
   createdAt: string
   kind?: VisitKind
   requestedKind?: VisitKind
+  recordedKind?: VisitKind
 }
 
 export function patientVisits(patientId: string) {
@@ -51,6 +52,7 @@ function parseVisit(snapshot: QueryDocumentSnapshot): PatientVisit {
     createdAt: data.createdAt || "",
     kind: readVisitKind(data.kind),
     requestedKind: readVisitKind(data.requestedKind),
+    recordedKind: readVisitKind(data.recordedKind),
   }
 }
 
@@ -178,6 +180,7 @@ async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["
           date: Timestamp.fromDate(new Date(year, month - 1, day)),
           createdAt,
           kind,
+          recordedKind: kind,
           ...(requestedKind && { requestedKind }),
         })
       } else {
@@ -228,10 +231,12 @@ export async function fetchVisitsForDate(dateStr: string): Promise<PatientVisit[
   return snapshot.docs.map(parseVisit).filter((visit) => !hiddenIds.has(visitKey(visit)))
 }
 
-export async function fetchVisitsInRange(start: string, end: string): Promise<PatientVisit[]> {
-  const snapshot = await getDocsFromServer(query(collectionGroup(db, "visits"),
-    where("dateStr", ">=", start), where("dateStr", "<=", end)))
-  return snapshot.docs.map(parseVisit)
+export function watchVisitsInRange(start: string, end: string, onChange: (visits: PatientVisit[]) => void, onError: () => void) {
+  const source = query(collectionGroup(db, "visits"), where("dateStr", ">=", start), where("dateStr", "<=", end))
+  return onSnapshot(source, { includeMetadataChanges: true }, (snapshot) => {
+    if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return
+    onChange(snapshot.docs.map(parseVisit))
+  }, onError)
 }
 
 export function visitKey(visit: Pick<PatientVisit, "id" | "patientId">): string {

@@ -24,6 +24,7 @@ import {
 import { useAuth } from "@/lib/auth-context"
 import { staffDisplayName } from "@/lib/staff-sign-in"
 import { LoginForm } from "@/components/login-form"
+import { NurseServices } from "@/components/nurse-services"
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>
@@ -39,6 +40,7 @@ export function NurseDashboard() {
   const [installPrompt, setInstallPrompt] = useState<InstallPrompt | null>(null)
   const [shellReady, setShellReady] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
+  const [tab, setTab] = useState<"reexams" | "services">("reexams")
   const directoryQuery = useDeferredValue(searchTerm)
   const [visibleCount, setVisibleCount] = useState(60)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -115,9 +117,9 @@ export function NurseDashboard() {
   }, [directory.directory, offline.pending, today])
 
   const searching = Boolean(normalizeSearch(directoryQuery))
-  const filteredPatients = useMemo(() => searchNursePatients(
+  const filteredPatients = useMemo(() => tab === "services" ? [] : searchNursePatients(
     !searching ? patients.filter((patient) => patient.lastVisit !== today) : patients, directoryQuery,
-  ), [patients, directoryQuery, searching, today])
+  ), [patients, directoryQuery, searching, today, tab])
 
   // 2. Early returns AFTER all hooks have been invoked
   if (authLoading) {
@@ -219,6 +221,15 @@ export function NurseDashboard() {
       </header>
 
       <main className="mx-auto max-w-6xl px-3 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
+        <nav aria-label={t("Nurse View")} className="mb-5 flex flex-wrap gap-2">
+          <Button type="button" variant={tab === "reexams" ? "default" : "outline"} aria-pressed={tab === "reexams"} onClick={() => setTab("reexams")}>
+            {t("Available re-examinations")}
+          </Button>
+          <Button type="button" variant={tab === "services" ? "default" : "outline"} aria-pressed={tab === "services"} onClick={() => setTab("services")}>
+            {t("Active services")}
+          </Button>
+        </nav>
+        {tab === "services" ? <NurseServices online={offline.online} /> : <>
         {/* Toolbar: search + add */}
         <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div className="w-full lg:max-w-3xl">
@@ -307,6 +318,7 @@ export function NurseDashboard() {
             )}
           </>
         )}
+        </>}
       </main>
 
       <PatientFormDialog

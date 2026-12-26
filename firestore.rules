@@ -27,6 +27,31 @@ service cloud.firestore {
       return isDoctor() || isNurse();
     }
 
+    function validPrice(value) {
+      return value is int && value >= 0 && value <= 100000000;
+    }
+
+    function servicePath(id) {
+      return /databases/$(database)/documents/clinicServices/$(id);
+    }
+
+    function activeServicePath(id) {
+      return /databases/$(database)/documents/activeServices/$(id);
+    }
+
+    function serviceSummary(data) {
+      return {'name': data.name, 'price': data.price, 'patientName': data.patientName};
+    }
+
+    function hasMatchingActiveService(id, data) {
+      return getAfter(activeServicePath(id)).data == serviceSummary(data);
+    }
+
+    function validServicePriceAndName(data) {
+      return validPrice(data.price) && data.price > 0
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160;
+    }
+
     function respectsVisitChoice() {
       return !('requestedKind' in request.resource.data)
         || (request.resource.data.requestedKind in ['regular', 'free-reexam']
@@ -56,10 +81,15 @@ service cloud.firestore {
       match /visits/{visitId} {
         allow read: if isClinicStaff();
         allow update: if isClinicStaff() && respectsVisitChoice()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kind'])
           && (!('requestedKind' in resource.data) || request.resource.data.requestedKind == resource.data.requestedKind);
         allow delete: if isDoctor();
         allow create: if isClinicStaff()
           && respectsVisitChoice()
+          && (!('requestedKind' in request.resource.data) || request.resource.data.requestedKind == request.resource.data.kind)
+          && (!('recordedKind' in request.resource.data)
+            || (request.resource.data.recordedKind in ['regular', 'free-reexam']
+              && request.resource.data.recordedKind == request.resource.data.kind))
           && !exists(/databases/$(database)/documents/medicalRecords/$(patientId)/removedVisits/$(visitId));
 
         match /prescriptionPhotos/{photoId} {
@@ -91,6 +121,27 @@ service cloud.firestore {
       allow read: if isDoctor();
     }
 
+    match /{path=**}/visitCharges/{visitId} {
+      allow read: if isDoctor();
+    }
+
+    match /medicalRecords/{patientId}/visitCharges/{visitId} {
+      allow create, update: if isDoctor()
+        && request.resource.data.keys().hasOnly(['price', 'dateStr', 'updatedAt'])
+        && validPrice(request.resource.data.price)
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.dateStr == get(/databases/$(database)/documents/patients/$(patientId)/visits/$(visitId)).data.dateStr;
+      allow delete: if isDoctor();
+    }
+
+    match /visitRates/{rateId} {
+      allow read: if isDoctor();
+      allow create: if isDoctor()
+        && request.resource.data.keys().hasOnly(['regular', 'reexam', 'effectiveAt'])
+        && validPrice(request.resource.data.regular) && validPrice(request.resource.data.reexam)
+        && request.resource.data.effectiveAt == request.time;
+    }
+
     match /medicalRecords/{recordId} {
       allow read, create, update, delete: if isDoctor();
     }
@@ -105,7 +156,64 @@ service cloud.firestore {
     }
 
     match /surgeries/{surgeryId} {
-      allow read, create, update, delete: if isDoctor();
+      allow read, delete: if isDoctor();
+      allow create: if isDoctor() && validPrice(request.resource.data.price)
+        && !('paidAt' in request.resource.data);
+      allow update: if isDoctor() && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['description', 'dateStr', 'date', 'price'])
+          && validPrice(request.resource.data.price)
+          && (!('paidAt' in resource.data) || request.resource.data.price == resource.data.price))
+        || (!('paidAt' in resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paidAt'])
+          && validPrice(resource.data.price) && request.resource.data.paidAt == request.time)
+      );
+    }
+
+    match /clinicServices/{serviceId} {
+      allow read: if isDoctor();
+      allow create: if isDoctor()
+        && request.resource.data.keys().hasOnly(['patientId', 'patientName', 'visitId', 'name', 'price', 'status', 'createdAt'])
+        && request.resource.data.status == 'awaiting-payment'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.patientId is string
+        && request.resource.data.patientName is string
+        && (request.resource.data.visitId == null || request.resource.data.visitId is string)
+        && exists(/databases/$(database)/documents/patients/$(request.resource.data.patientId))
+        && (request.resource.data.visitId == null
+          || exists(/databases/$(database)/documents/patients/$(request.resource.data.patientId)/visits/$(request.resource.data.visitId)))
+        && validServicePriceAndName(request.resource.data)
+        && hasMatchingActiveService(serviceId, request.resource.data);
+      allow update: if isDoctor() && (
+        (resource.data.status == 'awaiting-payment' && request.resource.data.status == 'awaiting-payment'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'price'])
+          && validServicePriceAndName(request.resource.data) && hasMatchingActiveService(serviceId, request.resource.data))
+        || (resource.data.status == 'awaiting-payment' && request.resource.data.status == 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'cancelledAt'])
+          && request.resource.data.cancelledAt == request.time && !existsAfter(activeServicePath(serviceId)))
+        || (resource.data.status == 'paid' && request.resource.data.status == 'completed'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'completedAt'])
+          && request.resource.data.completedAt == request.time)
+      );
+      allow update: if isNurse()
+        && resource.data.status == 'awaiting-payment'
+        && exists(/databases/$(database)/documents/patients/$(resource.data.patientId))
+        && request.resource.data.status == 'paid'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paidAt', 'paidBy'])
+        && request.resource.data.paidAt == request.time && request.resource.data.paidBy == request.auth.uid
+        && get(activeServicePath(serviceId)).data == serviceSummary(resource.data)
+        && !existsAfter(activeServicePath(serviceId));
+    }
+
+    match /activeServices/{serviceId} {
+      allow read: if isClinicStaff();
+      allow create, update: if isDoctor()
+        && getAfter(servicePath(serviceId)).data.status == 'awaiting-payment'
+        && request.resource.data == serviceSummary(getAfter(servicePath(serviceId)).data);
+      allow delete: if (isNurse()
+          && getAfter(servicePath(serviceId)).data.status == 'paid'
+          && getAfter(servicePath(serviceId)).data.paidAt == request.time
+          && getAfter(servicePath(serviceId)).data.paidBy == request.auth.uid)
+        || (isDoctor() && getAfter(servicePath(serviceId)).data.status == 'cancelled');
     }
 
     match /medicalImages/{imageId} {
