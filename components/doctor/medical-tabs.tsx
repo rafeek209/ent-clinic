@@ -293,6 +293,9 @@ export function MedicalTabs({
                 className="w-full resize-y rounded-lg border border-input bg-background p-3 font-normal leading-relaxed"
               />
             </div>
+            <Button type="button" variant="outline" className="justify-self-start" onClick={() => setActive("prescriptions")}>
+              View prescription photos
+            </Button>
           </div>
         )}
 
@@ -378,7 +381,7 @@ export function MedicalTabs({
                 Print
               </Button>
             </div>
-            {record.visitId && <VisitPrescriptionPhotos patientId={record.patientId} visitId={record.visitId} />}
+            {record.visitId && <VisitPrescriptionPhotos key={`${record.patientId}/${record.visitId}`} patientId={record.patientId} visitId={record.visitId} />}
           </div>
         )}
 

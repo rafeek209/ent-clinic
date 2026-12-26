@@ -32,7 +32,7 @@ class NurseSession extends ChangeNotifier {
   bool online = false;
   bool syncing = false;
   bool syncFailed = false;
-  String? accessError;
+  NurseFailure? accessError;
   bool _again = false;
   int _generation = 0;
   bool foreground = true;
@@ -40,7 +40,7 @@ class NurseSession extends ChangeNotifier {
   Future<void> signIn(String username, String password) async {
     final email = staffEmail(username);
     if (email == null || password.isEmpty) {
-      throw StateError('Enter your clinic username and password.');
+      throw NurseFailure.credentials;
     }
     await api.auth.signInWithEmailAndPassword(email: email, password: password);
   }
@@ -76,7 +76,7 @@ class NurseSession extends ChangeNotifier {
     } catch (_) {
       if (_generation == generation) {
         loading = false;
-        accessError = 'Could not open the offline clinic storage.';
+        accessError = NurseFailure.offlineStorage;
         notifyListeners();
       }
     }
@@ -102,7 +102,7 @@ class NurseSession extends ChangeNotifier {
         approved = false;
         online = false;
         directory = null;
-        accessError = 'Sign in with an approved clinic nurse account.';
+        accessError = NurseFailure.accessDenied;
         await store.clearCachedPatients(uid);
         return;
       }
@@ -119,8 +119,9 @@ class NurseSession extends ChangeNotifier {
         try {
           final photos = await store.photos(uid, job.id);
           if (!current()) return;
-          await api.syncJob(uid, job, photos);
-          await store.removeJob(uid, job.id);
+          final visit = await api.syncJob(uid, job, photos);
+          if (!current()) return;
+          await store.completeJob(uid, job, visit, photos);
         } catch (_) {
           failed = true;
         }
@@ -164,11 +165,11 @@ class NurseSession extends ChangeNotifier {
               {401, 403}.contains(error.status));
       if (denied) {
         approved = false;
-        accessError = 'Sign out and sign in again with your clinic username.';
+        accessError = NurseFailure.signInAgain;
         directory = null;
         await store.clearCachedPatients(uid);
       } else if (!approved) {
-        accessError = 'Connect to the internet to verify your nurse account.';
+        accessError = NurseFailure.verifyOnline;
       }
       if (pending.isNotEmpty) syncFailed = true;
     } finally {
@@ -204,24 +205,23 @@ class NurseSession extends ChangeNotifier {
     PatientEntry? patient,
     Json? newPatient,
     String? existingVisit,
+    bool resolveVisitByDate = false,
     List<QueuedPhoto> photos = const [],
     required String date,
   }) async {
     final uid = account?.uid;
     if (uid == null || !approved) {
-      throw StateError('Sign in to save this visit.');
+      throw NurseFailure.accountRequired;
     }
     if (patient == null && newPatient == null) {
       throw StateError('Choose a patient.');
     }
     if (existingVisit != null && photos.isEmpty) {
-      throw StateError('Add a prescription photo.');
+      throw NurseFailure.missingPhoto;
     }
     if (photos.length > 8 ||
         photos.any((photo) => photo.bytes.length > 900000)) {
-      throw StateError(
-        'Use up to eight prescription photos, each smaller than 900 KB.',
-      );
+      throw NurseFailure.photoLimit;
     }
     final now = DateTime.fromMillisecondsSinceEpoch(
       DateTime.now().millisecondsSinceEpoch,
@@ -235,6 +235,7 @@ class NurseSession extends ChangeNotifier {
       createdAt: now.toIso8601String(),
       newPatient: newPatient,
       existingVisit: existingVisit,
+      resolveVisitByDate: resolveVisitByDate,
     );
     await store.queue(uid, job, photos);
     if (account?.uid != uid) return;
@@ -244,9 +245,13 @@ class NurseSession extends ChangeNotifier {
   }
 
   List<VisitEntry> withPendingVisits(String patient, List<VisitEntry> saved) {
+    final savedDays = saved.map((visit) => visit.date).toSet();
     final entries = {
       for (final job in pending.where(
-        (job) => job.patientId == patient && job.existingVisit == null,
+        (job) =>
+            job.patientId == patient &&
+            job.existingVisit == null &&
+            !savedDays.contains(job.date),
       ))
         job.id: VisitEntry(job.id, job.date, job.createdAt, null),
       for (final visit in saved) visit.id: visit,

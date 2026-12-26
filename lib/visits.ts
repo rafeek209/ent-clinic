@@ -78,8 +78,8 @@ type RecordEncounter = {
   newPatient?: DocumentData
 }
 
-export async function recordPatientVisit(encounter: RecordEncounter): Promise<void> {
-  await commitPolicyEvent(encounter, "visit")
+export async function recordPatientVisit(encounter: RecordEncounter): Promise<string> {
+  return commitPolicyEvent(encounter, "visit")
 }
 
 export async function grantPatientReExam(patientId: string, dateStr: string): Promise<void> {
@@ -91,7 +91,7 @@ export async function grantPatientReExam(patientId: string, dateStr: string): Pr
   }, "grant")
 }
 
-async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["type"]): Promise<void> {
+async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["type"]): Promise<string> {
   const { patientId, id, dateStr, createdAt, newPatient } = encounter
   const patientRef = doc(db, "patients", patientId)
   const visits = patientVisits(patientId)
@@ -107,18 +107,26 @@ async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["
     const prior = before.data() ?? {}
     const late = prior.lastReExamEvent && compareReExamEvents(event, prior.lastReExamEvent) < 0
     const revision = prior.reExamRevision ?? 0
-    const earlierVisits = late ? (await getDocsFromServer(visits)).docs : []
-    const earlierGrants = late ? (await getDocsFromServer(grants)).docs : []
+    const sameDay = type === "visit"
+      ? (await getDocsFromServer(query(visits, where("dateStr", "==", dateStr)))).docs
+      : []
+    const earlierVisits = late && !sameDay.length ? (await getDocsFromServer(visits)).docs : []
+    const earlierGrants = late && !sameDay.length ? (await getDocsFromServer(grants)).docs : []
 
     const committed = await runTransaction(db, async (transaction) => {
       const existing = await transaction.get(eventRef)
-      if (existing.exists()) return true
+      if (existing.exists()) return id
 
       const current = await transaction.get(patientRef)
       const data = current.data() ?? {}
       if ((data.reExamRevision ?? 0) !== revision) return false
       if (!current.exists() && !newPatient) throw new Error("This patient is no longer in the clinic directory.")
       if (current.exists() && newPatient) throw new Error("A patient with this ID already exists.")
+      // Check the revision after the date query so simultaneous check-ins retry against the winning visit.
+      if (sameDay.length) {
+        const visit = await transaction.get(sameDay[0].ref)
+        return visit.exists() && visit.data().dateStr === dateStr ? visit.id : false
+      }
 
       const baseline = revision ? data.legacyReExamWindow ?? null : storedReExamWindow(data)
       let window = storedReExamWindow(data)
@@ -182,9 +190,9 @@ async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["
         reExamRevision: revision + 1,
         directoryUpdatedAt: serverTimestamp(),
       }, { merge: true })
-      return true
+      return id
     })
-    if (committed) return
+    if (committed) return committed
   }
   throw new Error("Another visit was recorded at the same time. Please retry.")
 }

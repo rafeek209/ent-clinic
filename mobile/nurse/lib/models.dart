@@ -5,8 +5,15 @@ typedef Json = Map<String, dynamic>;
 String dayString(DateTime value) =>
     '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
+String latinDigits(String value) =>
+    value.replaceAllMapped(RegExp(r'[٠-٩۰-۹]'), (match) {
+      final digit = match[0]!.codeUnitAt(0);
+      final zero = digit < 0x06f0 ? 0x0660 : 0x06f0;
+      return (digit - zero).toString();
+    });
+
 String? staffEmail(String input) {
-  final username = input.trim().toLowerCase();
+  final username = latinDigits(input.trim().toLowerCase());
   return RegExp(r'^[a-z0-9][a-z0-9._-]{0,31}$').hasMatch(username)
       ? '$username@staff.ent-clinic.invalid'
       : null;
@@ -127,14 +134,12 @@ class PatientEntry {
   factory PatientEntry.read(String id, Json data) {
     final rawPhones = data['phones'];
     final phone = data['phone'];
-    final phones = rawPhones is List && rawPhones.isNotEmpty
-        ? rawPhones
-              .whereType<String>()
-              .where((value) => value.trim().isNotEmpty)
-              .toList()
-        : phone is String
-        ? [phone]
-        : <String>[];
+    final phones =
+        (rawPhones is List && rawPhones.isNotEmpty
+                ? rawPhones.whereType<String>()
+                : [if (phone is String) phone])
+            .where((value) => value.trim().isNotEmpty && value != 'N/A')
+            .toList();
     final date = clinicDate(data);
     return PatientEntry(
       id: id,
@@ -206,6 +211,21 @@ class VisitEntry {
   };
 }
 
+enum NurseFailure implements Exception {
+  credentials,
+  accountRequired,
+  missingPhoto,
+  photoLimit,
+  alreadyRecorded,
+  accessDenied,
+  signInAgain,
+  verifyOnline,
+  offlineStorage,
+}
+
+VisitEntry? visitForDay(Iterable<VisitEntry> visits, String date) =>
+    visits.where((visit) => visit.date == date).firstOrNull;
+
 class VisitJob {
   const VisitJob({
     required this.id,
@@ -215,6 +235,7 @@ class VisitJob {
     required this.createdAt,
     this.newPatient,
     this.existingVisit,
+    this.resolveVisitByDate = false,
   });
   final String id;
   final String patientId;
@@ -223,6 +244,18 @@ class VisitJob {
   final String createdAt;
   final Json? newPatient;
   final String? existingVisit;
+  final bool resolveVisitByDate;
+
+  VisitJob attachTo(String visit, {required bool provisional}) => VisitJob(
+    id: id,
+    patientId: patientId,
+    patientName: patientName,
+    date: date,
+    createdAt: createdAt,
+    newPatient: newPatient,
+    existingVisit: visit,
+    resolveVisitByDate: provisional,
+  );
 
   factory VisitJob.read(Json data) => VisitJob(
     id: data['id'] as String,
@@ -232,6 +265,7 @@ class VisitJob {
     createdAt: data['createdAt'] as String,
     newPatient: (data['newPatient'] as Map?)?.cast<String, dynamic>(),
     existingVisit: data['existingVisit'] as String?,
+    resolveVisitByDate: data['resolveVisitByDate'] == true,
   );
 
   Json get json => {
@@ -242,6 +276,7 @@ class VisitJob {
     'createdAt': createdAt,
     'newPatient': newPatient,
     'existingVisit': existingVisit,
+    'resolveVisitByDate': resolveVisitByDate,
   };
 }
 
@@ -277,14 +312,15 @@ class DirectorySnapshot {
   };
 }
 
-String _searchText(String value) => value
-    .toLowerCase()
-    .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
-    .replaceAll('ى', 'ي')
-    .replaceAll('ة', 'ه')
-    .replaceAll(RegExp(r'[\u064B-\u065F\u0670\u0640]'), '')
-    .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff\s]'), ' ')
-    .trim();
+String _searchText(String value) =>
+    latinDigits(value)
+        .toLowerCase()
+        .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
+        .replaceAll('ى', 'ي')
+        .replaceAll('ة', 'ه')
+        .replaceAll(RegExp(r'[\u064B-\u065F\u0670\u0640]'), '')
+        .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff\s]'), ' ')
+        .trim();
 
 List<PatientEntry> findPatients(Iterable<PatientEntry> patients, String query) {
   final text = _searchText(query);
@@ -294,7 +330,10 @@ List<PatientEntry> findPatients(Iterable<PatientEntry> patients, String query) {
     return patients
         .where(
           (patient) => patient.phones.any(
-            (phone) => phone.replaceAll(RegExp(r'\D'), '').contains(digits),
+            (phone) =>
+                latinDigits(phone)
+                    .replaceAll(RegExp(r'\D'), '')
+                    .contains(digits),
           ),
         )
         .toList();

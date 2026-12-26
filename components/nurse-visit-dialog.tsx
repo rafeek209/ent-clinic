@@ -24,10 +24,14 @@ export function NurseVisitDialog({
   onSave: (photos: File[], existingVisitId?: string) => Promise<void>
   onClose: () => void
 }) {
-  const [existingVisitId, setExistingVisitId] = useState("")
+  const [chosenVisitId, setChosenVisitId] = useState("")
   const [photos, setPhotos] = useState<File[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const today = localIsoDate()
+  const todayVisit = visits.find((visit) => visit.dateStr === today)
+  const existingVisitId = chosenVisitId || todayVisit?.id || ""
+  const chosenDate = visits.find((visit) => visit.id === existingVisitId)?.dateStr ?? today
 
   async function save(event: React.FormEvent) {
     event.preventDefault()
@@ -46,7 +50,7 @@ export function NurseVisitDialog({
       <header className="flex items-start justify-between gap-3 border-b border-border p-4">
         <div>
           <h2 id="new-visit-title" className="text-lg font-semibold">{existingVisitId ? "Add prescription photos" : "New visit"}</h2>
-          <p className="text-sm text-muted-foreground" dir="auto">{patient.fullName} · {formatDate(localIsoDate())}</p>
+          <p className="text-sm text-muted-foreground" dir="auto">{patient.fullName} · {formatDate(chosenDate)}</p>
         </div>
         <Button type="button" variant="ghost" size="icon" aria-label="Close" disabled={saving} onClick={onClose}>
           <X className="size-5" />
@@ -54,6 +58,7 @@ export function NurseVisitDialog({
       </header>
       <form onSubmit={save} className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {todayVisit && <p className="text-sm text-muted-foreground">A visit is already recorded for today. You can add photos to it here.</p>}
         {patient.freeReExam && !existingVisitId && (
           <p className="text-sm text-primary">
             Eligible for a free re-examination through {formatDate(patient.reExamWindow?.expiresOn)}. Eligibility is confirmed when the visit syncs.
@@ -73,7 +78,7 @@ export function NurseVisitDialog({
                     <input
                       type="radio" name="photo-visit" value={visit.id}
                       checked={existingVisitId === visit.id} disabled={saving}
-                      onChange={() => setExistingVisitId(visit.id)}
+                      onChange={() => setChosenVisitId(visit.id)}
                     />
                     {formatDate(visit.dateStr)}{visit.createdAt && ` · ${new Date(visit.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`}
                     {visit.kind === "free-reexam" ? " · Free re-examination" : ""}
@@ -81,9 +86,9 @@ export function NurseVisitDialog({
                 </li>
               ))}
             </ul>
-            {existingVisitId && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setExistingVisitId("")} disabled={saving}>
-                Switch to new visit
+            {chosenVisitId && chosenVisitId !== todayVisit?.id && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setChosenVisitId("")} disabled={saving}>
+                {todayVisit ? "Switch to today's visit" : "Switch to new visit"}
               </Button>
             )}
           </details>

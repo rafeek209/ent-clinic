@@ -1,0 +1,6 @@
+arb-dir: lib/l10n
+template-arb-file: clinic_en.arb
+output-localization-file: clinic_localizations.dart
+output-class: ClinicLocalizations
+output-dir: lib/l10n/generated
+nullable-getter: false

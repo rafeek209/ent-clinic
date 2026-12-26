@@ -13,7 +13,7 @@ class OfflineStore {
   static Future<OfflineStore> open() async {
     final db = await openDatabase(
       path.join(await getDatabasesPath(), 'clinic_nurse.db'),
-      version: 1,
+      version: 2,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, _) async {
         await db.execute(
@@ -28,9 +28,34 @@ class OfflineStore {
         await db.execute(
           'CREATE TABLE photos (uid TEXT NOT NULL, job TEXT NOT NULL, id TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (uid, job, id), FOREIGN KEY (uid, job) REFERENCES jobs(uid, id) ON DELETE CASCADE)',
         );
+        await _createVisitPhotosAndPreferences(db);
+      },
+      onUpgrade: (db, oldVersion, _) async {
+        if (oldVersion < 2) await _createVisitPhotosAndPreferences(db);
       },
     );
     return OfflineStore._(db);
+  }
+
+  static Future<void> _createVisitPhotosAndPreferences(Database db) async {
+    await db.execute(
+      'CREATE TABLE visit_photos (uid TEXT NOT NULL, patient TEXT NOT NULL, visit TEXT NOT NULL, id TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (uid, patient, visit, id))',
+    );
+    await db.execute(
+      'CREATE TABLE preferences (name TEXT PRIMARY KEY, value TEXT NOT NULL)',
+    );
+  }
+
+  Future<Map<String, String>> preferences() async => {
+    for (final row in await _db.query('preferences'))
+      row['name'] as String: row['value'] as String,
+  };
+
+  Future<void> savePreference(String name, String value) async {
+    await _db.insert('preferences', {
+      'name': name,
+      'value': value,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<DirectorySnapshot?> directory(String uid) async {
@@ -55,7 +80,15 @@ class OfflineStore {
   }
 
   Future<List<VisitEntry>?> history(String uid, String patient) async {
-    final rows = await _db.query(
+    return _readHistory(_db, uid, patient);
+  }
+
+  Future<List<VisitEntry>?> _readHistory(
+    DatabaseExecutor db,
+    String uid,
+    String patient,
+  ) async {
+    final rows = await db.query(
       'history',
       columns: ['value'],
       where: 'uid = ? AND patient = ?',
@@ -73,7 +106,16 @@ class OfflineStore {
     String patient,
     List<VisitEntry> visits,
   ) async {
-    await _db.insert('history', {
+    await _writeHistory(_db, uid, patient, visits);
+  }
+
+  Future<void> _writeHistory(
+    DatabaseExecutor db,
+    String uid,
+    String patient,
+    List<VisitEntry> visits,
+  ) async {
+    await db.insert('history', {
       'uid': uid,
       'patient': patient,
       'value': jsonEncode(visits.map((visit) => visit.json).toList()),
@@ -84,11 +126,16 @@ class OfflineStore {
     await _db.transaction((tx) async {
       await tx.delete('directory', where: 'uid = ?', whereArgs: [uid]);
       await tx.delete('history', where: 'uid = ?', whereArgs: [uid]);
+      await tx.delete('visit_photos', where: 'uid = ?', whereArgs: [uid]);
     });
   }
 
   Future<List<VisitJob>> jobs(String uid) async {
-    final rows = await _db.query(
+    return _readJobs(_db, uid);
+  }
+
+  Future<List<VisitJob>> _readJobs(DatabaseExecutor db, String uid) async {
+    final rows = await db.query(
       'jobs',
       columns: ['value'],
       where: 'uid = ?',
@@ -102,11 +149,29 @@ class OfflineStore {
 
   Future<void> queue(String uid, VisitJob job, List<QueuedPhoto> photos) async {
     await _db.transaction((tx) async {
+      var target = job;
+      if (job.existingVisit == null && job.newPatient == null) {
+        final history = await _readHistory(tx, uid, job.patientId) ?? [];
+        final saved = visitForDay(history, job.date);
+        final queued = (await _readJobs(tx, uid))
+            .where(
+              (other) =>
+                  other.existingVisit == null &&
+                  other.patientId == job.patientId &&
+                  other.date == job.date,
+            )
+            .firstOrNull;
+        final existingId = saved?.id ?? queued?.id;
+        if (existingId != null) {
+          if (photos.isEmpty) throw NurseFailure.alreadyRecorded;
+          target = job.attachTo(existingId, provisional: saved == null);
+        }
+      }
       await tx.insert('jobs', {
         'uid': uid,
         'id': job.id,
         'created': job.createdAt,
-        'value': jsonEncode(job.json),
+        'value': jsonEncode(target.json),
       });
       final batch = tx.batch();
       for (final photo in photos) {
@@ -122,21 +187,39 @@ class OfflineStore {
   }
 
   Future<List<QueuedPhoto>> photos(String uid, String job) async {
+    return _readPhotos('photos', 'uid = ? AND job = ?', [uid, job]);
+  }
+
+  Future<List<QueuedPhoto>> visitPhotos(
+    String uid,
+    String patient,
+    String visit,
+  ) => _readPhotos('visit_photos', 'uid = ? AND patient = ? AND visit = ?', [
+    uid,
+    patient,
+    visit,
+  ]);
+
+  Future<List<QueuedPhoto>> _readPhotos(
+    String table,
+    String where,
+    List<String> keys,
+  ) async {
     // Read each BLOB separately so an Android CursorWindow never has to hold a full batch of photos.
     final ids = await _db.query(
-      'photos',
+      table,
       columns: ['id'],
-      where: 'uid = ? AND job = ?',
-      whereArgs: [uid, job],
+      where: where,
+      whereArgs: keys,
     );
     final photos = <QueuedPhoto>[];
     for (final row in ids) {
       final id = row['id'] as String;
       final content = await _db.query(
-        'photos',
+        table,
         columns: ['bytes'],
-        where: 'uid = ? AND job = ? AND id = ?',
-        whereArgs: [uid, job, id],
+        where: '$where AND id = ?',
+        whereArgs: [...keys, id],
       );
       if (content.isNotEmpty) {
         photos.add(QueuedPhoto(id, content.single['bytes'] as Uint8List));
@@ -145,11 +228,61 @@ class OfflineStore {
     return photos;
   }
 
-  Future<void> removeJob(String uid, String job) async {
-    await _db.delete(
-      'jobs',
-      where: 'uid = ? AND id = ?',
-      whereArgs: [uid, job],
-    );
+  Future<void> saveVisitPhotos(
+    String uid,
+    String patient,
+    String visit,
+    List<QueuedPhoto> photos,
+  ) async {
+    await _db.transaction((tx) async {
+      await tx.delete(
+        'visit_photos',
+        where: 'uid = ? AND patient = ? AND visit = ?',
+        whereArgs: [uid, patient, visit],
+      );
+      await _writeVisitPhotos(tx, uid, patient, visit, photos);
+    });
+  }
+
+  Future<void> _writeVisitPhotos(
+    DatabaseExecutor db,
+    String uid,
+    String patient,
+    String visit,
+    List<QueuedPhoto> photos,
+  ) async {
+    final batch = db.batch();
+    for (final photo in photos) {
+      batch.insert('visit_photos', {
+        'uid': uid,
+        'patient': patient,
+        'visit': visit,
+        'id': photo.id,
+        'bytes': photo.bytes,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> completeJob(
+    String uid,
+    VisitJob job,
+    VisitEntry visit,
+    List<QueuedPhoto> photos,
+  ) async {
+    await _db.transaction((tx) async {
+      final history = await _readHistory(tx, uid, job.patientId) ?? [];
+      await _writeHistory(tx, uid, job.patientId, [
+        for (final saved in history)
+          if (saved.id != visit.id) saved,
+        visit,
+      ]);
+      await _writeVisitPhotos(tx, uid, job.patientId, visit.id, photos);
+      await tx.delete(
+        'jobs',
+        where: 'uid = ? AND id = ?',
+        whereArgs: [uid, job.id],
+      );
+    });
   }
 }

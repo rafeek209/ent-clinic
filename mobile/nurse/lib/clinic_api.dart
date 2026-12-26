@@ -29,6 +29,8 @@ class ClinicApi {
   CollectionReference<Json> get patients => db.collection('patients');
   CollectionReference<Json> _visits(String patient) =>
       patients.doc(patient).collection('visits');
+  CollectionReference<Json> _photos(String patient, String visit) =>
+      _visits(patient).doc(visit).collection('prescriptionPhotos');
 
   Future<bool> nurseRole(String uid) async {
     final snapshot = await db
@@ -47,16 +49,41 @@ class ClinicApi {
       .update({...values, 'directoryUpdatedAt': FieldValue.serverTimestamp()})
       .timeout(_timeout);
 
-  Future<List<VisitEntry>> visits(String patient) async {
-    final snapshot = await _visits(patient).get(server).timeout(_timeout);
-    return snapshot.docs
-        .map((doc) => VisitEntry.read(doc.id, doc.data()))
-        .toList()
-      ..sort((a, b) {
-        final day = b.date.compareTo(a.date);
-        return day != 0 ? day : b.createdAt.compareTo(a.createdAt);
-      });
-  }
+  Stream<List<VisitEntry>> watchVisits(String patient) => _visits(patient)
+      .snapshots(includeMetadataChanges: true)
+      .where(
+        (snap) => !snap.metadata.isFromCache && !snap.metadata.hasPendingWrites,
+      )
+      .map(
+        (snap) => snap.docs
+            .map((doc) => VisitEntry.read(doc.id, doc.data()))
+            .toList(),
+      );
+
+  Stream<List<QueuedPhoto>> watchPhotos(String patient, String visit) =>
+      _photos(patient, visit)
+          .snapshots(includeMetadataChanges: true)
+          .where(
+            (snap) =>
+                !snap.metadata.isFromCache && !snap.metadata.hasPendingWrites,
+          )
+          .map(
+            (snap) => [
+              for (final photo in snap.docs)
+                if (photo.data()['bytes'] case final Blob blob)
+                  QueuedPhoto(photo.id, blob.bytes),
+            ],
+          );
+
+  Future<List<QueryDocumentSnapshot<Json>>> _visitsOnDay(
+    String patient,
+    String date,
+  ) async =>
+      (await _visits(patient)
+              .where('dateStr', isEqualTo: date)
+              .get(server)
+              .timeout(_timeout))
+          .docs;
 
   Future<DirectorySnapshot> scanDirectory({
     required String uid,
@@ -200,7 +227,7 @@ class ClinicApi {
     return last is Timestamp ? {...data, 'last visit': last.toDate()} : data;
   }
 
-  Future<void> syncJob(
+  Future<VisitEntry> syncJob(
     String uid,
     VisitJob job,
     List<QueuedPhoto> photos,
@@ -208,23 +235,42 @@ class ClinicApi {
     if (auth.currentUser?.uid != uid) {
       throw StateError('The clinic account changed.');
     }
-    if (job.existingVisit == null) await _recordVisit(job);
+    final visit = job.existingVisit == null
+        ? await _recordVisit(job)
+        : await _photoTarget(job);
     if (auth.currentUser?.uid != uid) {
       throw StateError('The clinic account changed.');
     }
-    if (photos.isEmpty) return;
-    final visit = _visits(job.patientId).doc(job.existingVisit ?? job.id);
+    if (photos.isEmpty) return visit;
     final batch = db.batch();
     for (final photo in photos) {
-      batch.set(visit.collection('prescriptionPhotos').doc(photo.id), {
+      batch.set(_photos(job.patientId, visit.id).doc(photo.id), {
         'uploadedBy': uid,
         'bytes': Blob(photo.bytes),
       });
     }
     await batch.commit().timeout(_timeout);
+    return visit;
   }
 
-  Future<void> _recordVisit(VisitJob job) async {
+  Future<VisitEntry> _photoTarget(VisitJob job) async {
+    final target = await _visits(job.patientId)
+        .doc(job.existingVisit)
+        .get(server)
+        .timeout(_timeout);
+    if (target.exists) return VisitEntry.read(target.id, target.data()!);
+    // A provisional offline visit can be merged into a visit recorded on another device.
+    if (!job.resolveVisitByDate) {
+      throw StateError('The prescription visit is not available.');
+    }
+    final canonical = await _visitsOnDay(job.patientId, job.date);
+    if (canonical.isEmpty) {
+      throw StateError('The prescription visit is not available.');
+    }
+    return VisitEntry.read(canonical.first.id, canonical.first.data());
+  }
+
+  Future<VisitEntry> _recordVisit(VisitJob job) async {
     final patient = patients.doc(job.patientId);
     final visits = _visits(job.patientId);
     final visit = visits.doc(job.id);
@@ -244,7 +290,11 @@ class ClinicApi {
                 ),
               ) <
               0;
-      final earlierVisits = late
+      final sameDay = job.newPatient == null
+          ? await _visitsOnDay(job.patientId, job.date)
+          : <QueryDocumentSnapshot<Json>>[];
+      final replayNeeded = late && sameDay.isEmpty;
+      final earlierVisits = replayNeeded
           ? (await visits.get(server).timeout(_timeout)).docs
                 .where(
                   (doc) =>
@@ -253,7 +303,7 @@ class ClinicApi {
                 )
                 .toList()
           : <QueryDocumentSnapshot<Json>>[];
-      final grants = late
+      final grants = replayNeeded
           ? (await patient
                     .collection('reExamGrants')
                     .get(server)
@@ -262,11 +312,14 @@ class ClinicApi {
           : <QueryDocumentSnapshot<Json>>[];
 
       final committed = await db
-          .runTransaction<bool>((tx) async {
-            if ((await tx.get(visit)).exists) return true;
+          .runTransaction<VisitEntry?>((tx) async {
+            final existing = await tx.get(visit);
+            if (existing.exists) {
+              return VisitEntry.read(existing.id, existing.data()!);
+            }
             final current = await tx.get(patient);
             final values = _normalDates(current.data() ?? {});
-            if ((values['reExamRevision'] ?? 0) != revision) return false;
+            if ((values['reExamRevision'] ?? 0) != revision) return null;
             if (current.exists == (job.newPatient != null)) {
               throw StateError(
                 current.exists
@@ -274,13 +327,21 @@ class ClinicApi {
                     : 'This patient is no longer in the clinic directory.',
               );
             }
+            // Both clinic clients update this revision in the same transaction as the visit.
+            if (sameDay.isNotEmpty) {
+              final canonical = await tx.get(sameDay.first.reference);
+              final data = canonical.data();
+              return data?['dateStr'] == job.date
+                  ? VisitEntry.read(canonical.id, data!)
+                  : null;
+            }
 
             final existingWindow = currentWindow(values);
             final baseline = revision != 0
                 ? ReExamWindow.read(values['legacyReExamWindow'])
                 : existingWindow;
             final delta = applyVisitPolicy(existingWindow, event);
-            final replay = late
+            final replay = replayNeeded
                 ? replayVisitPolicy(baseline, [
                     for (final old in earlierVisits)
                       PolicyEvent.read(old.id, old.data()),
@@ -324,10 +385,10 @@ class ClinicApi {
               'reExamRevision': (revision as num).toInt() + 1,
               'directoryUpdatedAt': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
-            return true;
+            return VisitEntry(job.id, job.date, job.createdAt, kind);
           })
           .timeout(_timeout);
-      if (committed) return;
+      if (committed != null) return committed;
     }
     throw StateError(
       'Another check-in was recorded at the same time. Try syncing again.',

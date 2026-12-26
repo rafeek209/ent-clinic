@@ -8,14 +8,13 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'app_update.dart';
 import 'clinic_api.dart';
+import 'clinic_ui.dart';
 import 'firebase_options.dart';
+import 'l10n/generated/clinic_localizations.dart';
 import 'models.dart';
 import 'nurse_session.dart';
 import 'offline_store.dart';
 import 'visit_screens.dart';
-
-const _teal = Color(0xff007f79);
-const _navy = Color(0xff063452);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,16 +22,23 @@ Future<void> main() async {
   final firestore = FirebaseFirestore.instance;
   firestore.settings = const Settings(persistenceEnabled: false);
   final store = await OfflineStore.open();
+  final preferences = ClinicPreferences(store, await store.preferences());
   runApp(
     FadyClinic(
       session: NurseSession(ClinicApi(FirebaseAuth.instance, firestore), store),
+      preferences: preferences,
     ),
   );
 }
 
 class FadyClinic extends StatefulWidget {
-  const FadyClinic({super.key, required this.session});
+  const FadyClinic({
+    super.key,
+    required this.session,
+    required this.preferences,
+  });
   final NurseSession session;
+  final ClinicPreferences preferences;
 
   @override
   State<FadyClinic> createState() => _FadyClinicState();
@@ -81,77 +87,81 @@ class _FadyClinicState extends State<FadyClinic> with WidgetsBindingObserver {
     _releaseTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     widget.session.dispose();
+    widget.preferences.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    return MaterialApp(
-      title: 'Fady Clinic',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: _teal),
-        scaffoldBackgroundColor: const Color(0xfff5f8f8),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xfff5f8f8),
-          foregroundColor: _navy,
-        ),
-        inputDecorationTheme: const InputDecorationTheme(
-          border: OutlineInputBorder(),
-          filled: true,
-        ),
-      ),
-      home: ListenableBuilder(
-        listenable: session,
-        builder: (context, _) {
-          if (session.loading) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
-          }
-          if (session.account == null) {
-            return LoginPage(session: session, release: release);
-          }
-          if (!session.approved) {
-            return Scaffold(
-              appBar: AppBar(title: const Text('Fady Clinic')),
-              body: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(28),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.lock_outline, size: 40),
-                      const SizedBox(height: 16),
-                      Text(
-                        session.accessError ??
-                            'Waiting to verify clinic access.',
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: session.syncing
-                            ? null
-                            : () => session.sync(),
-                        child: const Text('Retry'),
-                      ),
-                      TextButton(
-                        onPressed: session.signOut,
-                        child: const Text('Sign out'),
-                      ),
-                    ],
+    final preferences = widget.preferences;
+    return ListenableBuilder(
+      listenable: preferences,
+      builder: (context, _) => MaterialApp(
+        onGenerateTitle: (context) => context.text.appName,
+        debugShowCheckedModeBanner: false,
+        locale: preferences.locale,
+        localizationsDelegates: ClinicLocalizations.localizationsDelegates,
+        supportedLocales: ClinicLocalizations.supportedLocales,
+        theme: clinicTheme(Brightness.light),
+        darkTheme: clinicTheme(Brightness.dark),
+        themeMode: preferences.themeMode,
+        builder: (_, child) =>
+            ClinicSettings(notifier: preferences, child: child!),
+        home: ListenableBuilder(
+          listenable: session,
+          builder: (context, _) {
+            final strings = context.text;
+            if (session.loading) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (session.account == null) {
+              return LoginPage(session: session, release: release);
+            }
+            if (!session.approved) {
+              return Scaffold(
+                appBar: AppBar(
+                  title: Text(strings.appName),
+                  actions: const [ClinicSettingsMenu()],
+                ),
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.lock_outline, size: 40),
+                        const SizedBox(height: 16),
+                        Text(switch (session.accessError) {
+                          final failure? => context.nurseFailure(failure),
+                          null => strings.awaitingAccess,
+                        }, textAlign: TextAlign.center),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          onPressed: session.syncing
+                              ? null
+                              : () => session.sync(),
+                          child: Text(strings.retry),
+                        ),
+                        TextButton(
+                          onPressed: session.signOut,
+                          child: Text(strings.signOut),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
+              );
+            }
+            return DirectoryPage(
+              key: ValueKey(session.account!.uid),
+              session: session,
+              release: release,
             );
-          }
-          return DirectoryPage(
-            key: ValueKey(session.account!.uid),
-            session: session,
-            release: release,
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -163,11 +173,12 @@ class UpdateNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = context.text;
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: ListTile(
         leading: const Icon(Icons.system_update_outlined),
-        title: Text('Fady Clinic ${release.version} is available'),
+        title: Text(strings.updateAvailable(release.version)),
         trailing: TextButton(
           onPressed: () async {
             if (!await launchUrl(
@@ -175,14 +186,12 @@ class UpdateNotice extends StatelessWidget {
                   mode: LaunchMode.externalApplication,
                 ) &&
                 context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Could not open the update download.'),
-                ),
-              );
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(SnackBar(content: Text(strings.downloadFailed)));
             }
           },
-          child: const Text('Download'),
+          child: Text(strings.download),
         ),
       ),
     );
@@ -202,26 +211,24 @@ class _LoginPageState extends State<LoginPage> {
   final username = TextEditingController();
   final password = TextEditingController();
   bool busy = false;
-  String? error;
+  NurseFailure? failure;
+  String? authCode;
 
   Future<void> submit() async {
     if (busy) return;
     setState(() {
       busy = true;
-      error = null;
+      failure = null;
+      authCode = null;
     });
     try {
       await widget.session.signIn(username.text, password.text);
     } on FirebaseAuthException catch (reason) {
       if (mounted) {
-        setState(
-          () => error = reason.code == 'network-request-failed'
-              ? 'Connect to the internet to sign in.'
-              : 'Could not sign in with those credentials.',
-        );
+        setState(() => authCode = reason.code);
       }
-    } on StateError catch (reason) {
-      if (mounted) setState(() => error = reason.message);
+    } on NurseFailure catch (reason) {
+      if (mounted) setState(() => failure = reason);
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -235,78 +242,101 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: AutofillGroup(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Image.asset('assets/clinic-logo.png', height: 115),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'Fady Clinic',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: _navy,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 28,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text('Nurse sign-in', textAlign: TextAlign.center),
-                  const SizedBox(height: 24),
-                  if (widget.release != null)
-                    UpdateNotice(release: widget.release!),
-                  TextField(
-                    controller: username,
-                    enabled: !busy,
-                    autofillHints: const [AutofillHints.username],
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Username',
-                      prefixIcon: Icon(Icons.person_outline),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: password,
-                    enabled: !busy,
-                    obscureText: true,
-                    autofillHints: const [AutofillHints.password],
-                    onSubmitted: (_) => submit(),
-                    decoration: const InputDecoration(
-                      labelText: 'Password',
-                      prefixIcon: Icon(Icons.lock_outline),
-                    ),
-                  ),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Text(
-                        error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
+  Widget build(BuildContext context) {
+    final strings = context.text;
+    final error = switch ((failure, authCode)) {
+      (final failure?, _) => context.nurseFailure(failure),
+      (_, 'network-request-failed') => strings.loginNetwork,
+      (_, final code?) when code.isNotEmpty => strings.loginFailed,
+      _ => null,
+    };
+    return Scaffold(
+      appBar: AppBar(actions: const [ClinicSettingsMenu()]),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: AutofillGroup(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0xff07324a),
+                          borderRadius: BorderRadius.circular(22),
+                        ),
+                        child: Image.asset(
+                          'android/app/src/main/res/drawable-nodpi/launcher_monogram.png',
+                          width: 104,
+                          height: 104,
                         ),
                       ),
                     ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: busy ? null : submit,
-                    child: Text(busy ? 'Signing in…' : 'Sign in'),
-                  ),
-                ],
+                    const SizedBox(height: 14),
+                    Text(
+                      strings.appName,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 28,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(strings.nurseSignIn, textAlign: TextAlign.center),
+                    const SizedBox(height: 24),
+                    if (widget.release != null)
+                      UpdateNotice(release: widget.release!),
+                    TextField(
+                      controller: username,
+                      enabled: !busy,
+                      autofillHints: const [AutofillHints.username],
+                      textDirection: TextDirection.ltr,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: strings.username,
+                        prefixIcon: const Icon(Icons.person_outline),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: password,
+                      enabled: !busy,
+                      obscureText: true,
+                      textDirection: TextDirection.ltr,
+                      autofillHints: const [AutofillHints.password],
+                      onSubmitted: (_) => submit(),
+                      decoration: InputDecoration(
+                        labelText: strings.password,
+                        prefixIcon: const Icon(Icons.lock_outline),
+                      ),
+                    ),
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Text(
+                          error,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: busy ? null : submit,
+                      child: Text(busy ? strings.signingIn : strings.signIn),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class DirectoryPage extends StatefulWidget {
@@ -325,27 +355,29 @@ class _DirectoryPageState extends State<DirectoryPage> {
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
+    final strings = context.text;
     final results = findPatients(
       session.patients.where((patient) => !freeOnly || patient.freeReExam),
       query,
     );
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Fady Clinic',
-          style: TextStyle(fontWeight: FontWeight.w700),
+        title: Text(
+          strings.appName,
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
           IconButton(
-            tooltip: 'Sync now',
+            tooltip: strings.syncNow,
             onPressed: session.syncing ? null : () => session.sync(full: true),
             icon: const Icon(Icons.sync),
           ),
           IconButton(
-            tooltip: 'Sign out',
+            tooltip: strings.signOut,
             onPressed: session.signOut,
             icon: const Icon(Icons.logout),
           ),
+          const ClinicSettingsMenu(),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -356,7 +388,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
           ),
         ),
         icon: const Icon(Icons.person_add_alt_1_outlined),
-        label: const Text('New patient'),
+        label: Text(strings.newPatient),
       ),
       body: SafeArea(
         child: Column(
@@ -370,9 +402,9 @@ class _DirectoryPageState extends State<DirectoryPage> {
                     UpdateNotice(release: widget.release!),
                   TextField(
                     onChanged: (value) => setState(() => query = value),
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      labelText: 'Search by name or phone',
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search),
+                      labelText: strings.searchPatients,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -381,29 +413,30 @@ class _DirectoryPageState extends State<DirectoryPage> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       FilterChip(
-                        label: const Text('Free re-exam'),
+                        label: Text(strings.freeReexam),
                         selected: freeOnly,
                         onSelected: (value) => setState(() => freeOnly = value),
                       ),
-                      Text('${results.length} patients'),
+                      Text(strings.patientCount(results.length)),
                     ],
                   ),
                   if (session.syncing) const LinearProgressIndicator(),
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Text(
-                      session.pending.isNotEmpty
-                          ? '${session.pending.length} queued · ${session.syncFailed
-                                ? 'Waiting to sync'
-                                : session.online
-                                ? 'Syncing when available'
-                                : 'Offline'}'
-                          : session.online
-                          ? 'Connected'
-                          : session.directory?.fullSync == null &&
-                                session.directory != null
-                          ? 'Offline · partial directory'
-                          : 'Offline',
+                      [
+                        if (session.pending.isNotEmpty)
+                          strings.pendingCount(session.pending.length),
+                        if (session.syncFailed)
+                          strings.syncFailed
+                        else if (session.online)
+                          strings.connected
+                        else if (session.directory?.fullSync == null &&
+                            session.directory != null)
+                          strings.partialDirectory
+                        else
+                          strings.offline,
+                      ].join(' · '),
                     ),
                   ),
                 ],
@@ -414,8 +447,8 @@ class _DirectoryPageState extends State<DirectoryPage> {
                   ? Center(
                       child: Text(
                         session.syncing
-                            ? 'Loading patient directory…'
-                            : 'No patients found',
+                            ? strings.loadingPatients
+                            : strings.noPatients,
                       ),
                     )
                   : ListView.builder(
@@ -435,13 +468,14 @@ class _DirectoryPageState extends State<DirectoryPage> {
                                 if (patient.phones.isNotEmpty)
                                   patient.phones.join(', '),
                                 if (patient.lastVisit != null)
-                                  'Last visit ${patient.lastVisit}',
-                                if (patient.freeReExam)
-                                  'Free re-examination available',
-                                if (patient.pending) 'Check-in queued',
+                                  strings.lastVisit(
+                                    context.visitDateLabel(patient.lastVisit!),
+                                  ),
+                                if (patient.freeReExam) strings.freeAvailable,
+                                if (patient.pending) strings.queuedCheckIn,
                               ].join(' · '),
                             ),
-                            trailing: const Icon(Icons.chevron_right),
+                            trailing: const Icon(Icons.navigate_next),
                             onTap: () => Navigator.push(
                               context,
                               MaterialPageRoute<void>(

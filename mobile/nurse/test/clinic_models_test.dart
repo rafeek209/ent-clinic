@@ -61,6 +61,7 @@ void main() {
     'username aliases and offline name and phone search match the clinic',
     () {
       expect(staffEmail('  NurseA '), 'nursea@staff.ent-clinic.invalid');
+      expect(staffEmail(' ١٢۳ '), '123@staff.ent-clinic.invalid');
       expect(staffEmail('someone@example.com'), isNull);
       final patient = PatientEntry.read('a', {
         'fullName': 'أحمد محمود',
@@ -70,9 +71,17 @@ void main() {
       });
       expect(findPatients([patient], 'احم'), [patient]);
       expect(findPatients([patient], '5550123'), [patient]);
+      expect(findPatients([patient], '٥٥۵۰١٢٣'), [patient]);
       expect(PatientEntry.read('a', patient.json).name, patient.name);
     },
   );
+
+  test('visit selection keeps the same patient visit on the selected day', () {
+    const earlier = VisitEntry('earlier', '2026-12-01', '', 'regular');
+    const today = VisitEntry('today', '2026-12-26', '', 'free-reexam');
+    expect(visitForDay([earlier, today], today.date), today);
+    expect(visitForDay([earlier, today], '2026-12-27'), isNull);
+  });
 
   test('native release versions are compared numerically', () {
     expect(NurseRelease.compareVersions('2.10.0', '2.9.9'), greaterThan(0));

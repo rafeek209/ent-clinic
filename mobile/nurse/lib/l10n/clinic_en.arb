@@ -1,0 +1,129 @@
+{
+  "@@locale": "en",
+  "appName": "Fady Clinic",
+  "nurseSignIn": "Nurse sign-in",
+  "username": "Username",
+  "password": "Password",
+  "signIn": "Sign in",
+  "signingIn": "Signing in…",
+  "signOut": "Sign out",
+  "loginNetwork": "Connect to the internet to sign in.",
+  "loginFailed": "Could not sign in with those credentials.",
+  "credentials": "Enter your clinic username and password.",
+  "accountRequired": "Sign in to save this visit.",
+  "accessDenied": "Sign in with an approved clinic nurse account.",
+  "signInAgain": "Sign out and sign in again with your clinic username.",
+  "verifyOnline": "Connect to the internet to verify your nurse account.",
+  "offlineStorage": "Could not open the offline clinic storage.",
+  "awaitingAccess": "Verifying clinic access…",
+  "retry": "Retry",
+  "settings": "Settings",
+  "lightMode": "Light mode",
+  "darkMode": "Dark mode",
+  "language": "Language",
+  "updateAvailable": "Fady Clinic {version} is available",
+  "@updateAvailable": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "download": "Download",
+  "downloadFailed": "Could not open the update download.",
+  "syncNow": "Sync now",
+  "newPatient": "New patient",
+  "searchPatients": "Search by name or phone",
+  "freeReexam": "Free re-examination",
+  "patientCount": "Patients: {count}",
+  "@patientCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pendingCount": "Pending: {count}",
+  "@pendingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "connected": "Connected",
+  "offline": "Offline",
+  "partialDirectory": "Offline · Partial directory",
+  "syncFailed": "Could not sync. Try again.",
+  "loadingPatients": "Loading patient directory…",
+  "noPatients": "No patients found",
+  "lastVisit": "Last visit: {date}",
+  "@lastVisit": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "freeAvailable": "Free re-examination available",
+  "queuedCheckIn": "Check-in pending sync",
+  "patientDetails": "Patient details",
+  "fullName": "Full name",
+  "age": "Age",
+  "invalidAge": "Enter a valid age.",
+  "phoneNumbers": "Phone numbers",
+  "phoneHint": "Separate numbers with a comma.",
+  "address": "Address",
+  "occupation": "Occupation",
+  "requiredField": "This field is required.",
+  "saveDetails": "Save details",
+  "continueVisit": "Continue to first visit",
+  "saving": "Saving…",
+  "profileSaveFailed": "Could not save the profile. Try again when connected.",
+  "profileOpenFailed": "Could not open patient details.",
+  "firstVisit": "First visit",
+  "patientVisits": "Patient visits",
+  "newVisit": "New visit",
+  "visitDate": "Visit date: {date}",
+  "@visitDate": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "selectVisit": "Visit",
+  "visitRecorded": "A visit is already recorded for today. You can add photos to it.",
+  "visitKnownOffline": "A visit is already recorded for this date. Connect to open it.",
+  "freeUntil": "Free re-examination available through {date}. Confirmed on sync.",
+  "@freeUntil": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "historyOffline": "Open this patient online to save previous visit dates on this phone.",
+  "historyLoadFailed": "Could not load previous visits.",
+  "photos": "Prescription photos",
+  "camera": "Camera",
+  "gallery": "Gallery",
+  "removePhoto": "Remove photo",
+  "openPhoto": "Open prescription photo",
+  "photoLoadFailed": "Could not load prescription photos.",
+  "photoUnavailableOffline": "Connect to load any photos that are not saved on this device.",
+  "noPhotos": "No prescription photos for this visit.",
+  "pendingPhoto": "Pending upload",
+  "uploadedPhoto": "Uploaded",
+  "missingPhoto": "Add a prescription photo.",
+  "photoLimit": "Use up to eight photos, each smaller than 900 KB.",
+  "invalidPhoto": "Could not prepare this photo. Use a JPEG or PNG image.",
+  "pickerFailed": "Could not open the camera or photo picker.",
+  "recordVisit": "Record visit",
+  "savePhotos": "Save photos",
+  "queued": "Visit saved. It will sync when online.",
+  "photosQueued": "Photos saved. They will upload when online.",
+  "photosSaved": "Photos saved.",
+  "visitSaveFailed": "Could not save this visit on the device.",
+  "visitAlreadyRecorded": "This patient already has a visit for this date."
+}

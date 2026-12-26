@@ -297,12 +297,11 @@ export function DoctorDashboard() {
     if (!selectedPatient || creatingVisit) return
     if (!window.confirm(`Record a new visit today for ${selectedPatient.fullName}?`)) return
     const patientId = selectedPatient.id
-    const visitId = crypto.randomUUID()
     setCreatingVisit(true)
     setUploadError(null)
     try {
-      await recordPatientVisit({
-        id: visitId, patientId, dateStr: localIsoDate(), createdAt: new Date().toISOString(),
+      const visitId = await recordPatientVisit({
+        id: crypto.randomUUID(), patientId, dateStr: localIsoDate(), createdAt: new Date().toISOString(),
       })
       directory.refresh()
       openPatient(patientId, visitId)

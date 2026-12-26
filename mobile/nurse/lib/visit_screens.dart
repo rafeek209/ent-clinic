@@ -6,8 +6,10 @@ import 'package:image/image.dart' as image;
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
+import 'clinic_ui.dart';
 import 'models.dart';
 import 'nurse_session.dart';
+import 'visit_photo_gallery.dart';
 
 class PatientFormPage extends StatefulWidget {
   const PatientFormPage({
@@ -28,7 +30,7 @@ class _PatientFormPageState extends State<PatientFormPage> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController name, age, phone, address, job;
   bool saving = false;
-  String? error;
+  bool failed = false;
 
   @override
   void initState() {
@@ -52,14 +54,14 @@ class _PatientFormPageState extends State<PatientFormPage> {
 
   Future<void> submit() async {
     if (saving || !_form.currentState!.validate()) return;
-    final phones = phone.text
-        .split(RegExp(r'[,;\n]'))
+    final phones = latinDigits(phone.text)
+        .split(RegExp(r'[,،;؛\n]'))
         .map((value) => value.trim())
         .where((value) => value.isNotEmpty)
         .toList();
     final values = <String, dynamic>{
       'fullName': name.text.trim(),
-      'age': int.parse(age.text.trim()),
+      'age': int.parse(latinDigits(age.text.trim())),
       'phones': phones.isEmpty ? ['N/A'] : phones,
       'address': address.text.trim(),
       'job': job.text.trim(),
@@ -77,7 +79,7 @@ class _PatientFormPageState extends State<PatientFormPage> {
     }
     setState(() {
       saving = true;
-      error = null;
+      failed = false;
     });
     try {
       await widget.session.api.saveProfile(widget.patient!.id, values);
@@ -87,66 +89,73 @@ class _PatientFormPageState extends State<PatientFormPage> {
       if (mounted) {
         setState(() {
           saving = false;
-          error = 'Could not save the profile. Try again when connected.';
+          failed = true;
         });
       }
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(widget.patient == null ? 'New patient' : 'Patient details'),
-    ),
-    body: SafeArea(
-      child: Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _field(name, 'Full name', required: true),
-            _field(
-              age,
-              'Age',
-              keyboard: TextInputType.number,
-              validator: (value) {
-                final parsed = int.tryParse(value?.trim() ?? '');
-                return parsed == null || parsed < 0 || parsed > 130
-                    ? 'Enter a valid age.'
-                    : null;
-              },
-            ),
-            _field(
-              phone,
-              'Phone numbers',
-              keyboard: TextInputType.phone,
-              hint: 'Separate numbers with a comma',
-            ),
-            _field(address, 'Address', required: true),
-            _field(job, 'Occupation', required: true),
-            if (error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            FilledButton(
-              onPressed: saving ? null : submit,
-              child: Text(
-                saving
-                    ? 'Saving…'
-                    : widget.patient == null
-                    ? 'Continue to first visit'
-                    : 'Save details',
-              ),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final strings = context.text;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.patient == null ? strings.newPatient : strings.patientDetails,
         ),
       ),
-    ),
-  );
+      body: SafeArea(
+        child: Form(
+          key: _form,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              _field(name, strings.fullName, required: true),
+              _field(
+                age,
+                strings.age,
+                keyboard: TextInputType.number,
+                validator: (value) {
+                  final parsed = int.tryParse(latinDigits(value?.trim() ?? ''));
+                  return parsed == null || parsed < 0 || parsed > 130
+                      ? strings.invalidAge
+                      : null;
+                },
+              ),
+              _field(
+                phone,
+                strings.phoneNumbers,
+                keyboard: TextInputType.phone,
+                hint: strings.phoneHint,
+              ),
+              _field(address, strings.address, required: true),
+              _field(job, strings.occupation, required: true),
+              if (failed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    strings.profileSaveFailed,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              FilledButton(
+                onPressed: saving ? null : submit,
+                child: Text(
+                  saving
+                      ? strings.saving
+                      : widget.patient == null
+                      ? strings.continueVisit
+                      : strings.saveDetails,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _field(
     TextEditingController controller,
@@ -166,7 +175,7 @@ class _PatientFormPageState extends State<PatientFormPage> {
       validator:
           validator ??
           (value) => required && (value?.trim().isEmpty ?? true)
-              ? 'Enter ${label.toLowerCase()}.'
+              ? context.text.requiredField
               : null,
     ),
   );
@@ -192,66 +201,105 @@ class _VisitPageState extends State<VisitPage> {
   final photos = <QueuedPhoto>[];
   List<VisitEntry> history = [];
   DateTime visitDate = DateTime.now();
-  String existing = '';
+  String? chosenVisit;
   String? error;
+  late final String? _uid;
+  StreamSubscription<List<VisitEntry>>? _historySubscription;
+  Timer? _historyTimeout;
+  bool _serverHistory = false;
   bool loadingHistory = false;
+  bool historyFailed = false;
   bool picking = false;
   bool saving = false;
   bool openingProfile = false;
 
+  NurseSession get session => widget.session;
+  bool get _canRead =>
+      mounted &&
+      _uid != null &&
+      session.approved &&
+      session.account?.uid == _uid;
+
   @override
   void initState() {
     super.initState();
-    if (widget.patient != null) unawaited(_loadHistory());
+    _uid = session.account?.uid;
+    final patient = widget.patient;
+    if (patient == null || _uid == null) return;
+    loadingHistory = session.online;
+    unawaited(_loadCachedHistory(patient.id));
+    _historySubscription = session.api.watchVisits(patient.id).listen((visits) {
+      if (!_canRead) return;
+      _historyTimeout?.cancel();
+      setState(() {
+        _serverHistory = true;
+        history = visits;
+        loadingHistory = historyFailed = false;
+      });
+      unawaited(_cacheHistory(patient.id, visits));
+    }, onError: (Object _) => _showHistoryError());
+    _historyTimeout = Timer(const Duration(seconds: 12), _showHistoryError);
   }
 
-  Future<void> _loadHistory() async {
-    final uid = widget.session.account?.uid;
-    final patient = widget.patient;
-    if (!mounted || uid == null || patient == null) return;
-    setState(() => loadingHistory = true);
+  Future<void> _loadCachedHistory(String patient) async {
     try {
-      final cached = await widget.session.store.history(uid, patient.id);
-      if (cached != null && mounted) setState(() => history = cached);
-      if (!widget.session.online) return;
-      final loaded = await widget.session.api.visits(patient.id);
-      if (widget.session.account?.uid != uid) return;
-      await widget.session.store.saveHistory(uid, patient.id, loaded);
-      if (mounted) setState(() => history = loaded);
+      final visits = await session.store.history(_uid!, patient);
+      if (_canRead && !_serverHistory && visits != null) {
+        setState(() => history = visits);
+      }
     } catch (_) {
-      // Continue to offer check-in even when previous visit dates cannot be fetched.
-    } finally {
-      if (mounted) setState(() => loadingHistory = false);
+      _showHistoryError();
     }
+  }
+
+  Future<void> _cacheHistory(String patient, List<VisitEntry> visits) async {
+    try {
+      await session.store.saveHistory(_uid!, patient, visits);
+    } catch (_) {
+      // Online visit details are still available if the local cache is full.
+    }
+  }
+
+  void _showHistoryError() {
+    if (!_canRead || _serverHistory) return;
+    setState(() {
+      loadingHistory = false;
+      historyFailed = true;
+    });
+  }
+
+  @override
+  void dispose() {
+    _historyTimeout?.cancel();
+    unawaited(_historySubscription?.cancel());
+    super.dispose();
   }
 
   Future<void> _editProfile() async {
     final patient = widget.patient!;
-    if (openingProfile || saving || !widget.session.online || patient.pending) {
-      return;
-    }
+    if (openingProfile || saving || !session.online) return;
     setState(() {
       openingProfile = true;
       error = null;
     });
     try {
-      final profile = await widget.session.api.profile(patient.id);
-      if (!mounted) return;
+      final profile = await session.api.profile(patient.id);
+      if (!mounted || !_canRead) return;
       if (profile == null) {
-        throw StateError('This patient is no longer in the directory.');
+        throw StateError('Patient directory entry was deleted.');
       }
       await Navigator.push<bool>(
         context,
         MaterialPageRoute(
           builder: (_) => PatientFormPage(
-            session: widget.session,
+            session: session,
             patient: patient,
             profile: profile,
           ),
         ),
       );
     } catch (_) {
-      if (mounted) setState(() => error = 'Could not open patient details.');
+      if (mounted) setState(() => error = context.text.profileOpenFailed);
     } finally {
       if (mounted) setState(() => openingProfile = false);
     }
@@ -286,259 +334,323 @@ class _VisitPageState extends State<VisitPage> {
         preparePrescriptionPhoto,
         await file.readAsBytes(),
       );
+      if (!mounted) return;
       if (bytes == null) {
-        throw StateError('Could not prepare this photo. Use a JPEG or PNG.');
-      }
-      if (mounted) {
+        setState(() => error = context.text.invalidPhoto);
+      } else {
         setState(() => photos.add(QueuedPhoto(const Uuid().v4(), bytes)));
       }
-    } catch (reason) {
-      if (mounted) {
-        setState(
-          () => error = reason is StateError
-              ? reason.message
-              : 'Could not open the camera or photo picker.',
-        );
-      }
+    } catch (_) {
+      if (mounted) setState(() => error = context.text.pickerFailed);
     } finally {
       if (mounted) setState(() => picking = false);
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save(VisitEntry? existing, {required bool provisional}) async {
     if (saving || picking) return;
     setState(() {
       saving = true;
       error = null;
     });
     try {
-      await widget.session.queue(
+      await session.queue(
         patient: widget.patient,
         newPatient: widget.newPatient,
-        existingVisit: existing.isEmpty ? null : existing,
+        existingVisit: existing?.id,
+        resolveVisitByDate: provisional,
         photos: photos,
-        date: dayString(visitDate),
+        date: existing?.date ?? dayString(visitDate),
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            widget.session.online
-                ? 'Saved to the sync queue.'
-                : 'Saved on this device. It will sync when online.',
+            existing == null ? context.text.queued : context.text.photosQueued,
           ),
         ),
       );
-      Navigator.pop(context, true);
-    } catch (reason) {
+      if (widget.patient == null) {
+        // Restore the route's pop state before closing the first-visit form.
+        setState(() => saving = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) Navigator.pop(context, true);
+        });
+      } else {
+        setState(() {
+          photos.clear();
+          saving = false;
+        });
+      }
+    } on NurseFailure catch (failure) {
       if (mounted) {
         setState(() {
           saving = false;
-          error = reason is StateError
-              ? reason.message
-              : 'Could not save this visit on the device.';
+          error = context.nurseFailure(failure);
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          saving = false;
+          error = context.text.visitSaveFailed;
         });
       }
     }
   }
 
+  String _visitLabel(VisitEntry visit) {
+    final time = DateTime.tryParse(visit.createdAt)?.toLocal();
+    return [
+      context.visitDateLabel(visit.date),
+      if (time != null)
+        MaterialLocalizations.of(context)
+            .formatTimeOfDay(TimeOfDay.fromDateTime(time)),
+      if (visit.kind == 'free-reexam') context.text.freeReexam,
+    ].join(' · ');
+  }
+
   @override
-  Widget build(BuildContext context) {
-    final patient = widget.patient;
-    final dates = patient == null
-        ? <VisitEntry>[]
-        : widget.session.withPendingVisits(patient.id, history);
-    final busy = saving || picking;
-    return PopScope(
-      canPop: !saving,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(patient == null ? 'First visit' : 'Check in'),
-          actions: [
-            if (patient != null)
-              IconButton(
-                tooltip: 'Patient details',
-                icon: const Icon(Icons.badge_outlined),
-                onPressed:
-                    widget.session.online &&
-                        !patient.pending &&
-                        !openingProfile &&
-                        !busy
-                    ? _editProfile
-                    : null,
-              ),
-          ],
-        ),
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(
-                patient?.name ?? widget.newPatient!['fullName'] as String,
-                style: Theme.of(context).textTheme.headlineSmall,
-                textDirection: TextDirection.ltr,
-              ),
-              const SizedBox(height: 6),
-              if (patient == null)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: busy ? null : _chooseDate,
-                    icon: const Icon(Icons.calendar_today),
-                    label: Text(dayString(visitDate)),
-                  ),
-                )
-              else
-                Text('Visit date ${dayString(visitDate)}'),
-              if (patient?.freeReExam == true && existing.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Free re-examination available through ${patient!.reExam!.expiresOn}. Confirmed on sync.',
-                  ),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) {
+      final strings = context.text;
+      if (!_canRead) {
+        return Scaffold(
+          appBar: AppBar(title: Text(strings.patientVisits)),
+          body: Center(child: Text(strings.accountRequired)),
+        );
+      }
+      final patient = widget.patient;
+      final visits = patient == null
+          ? <VisitEntry>[]
+          : session.withPendingVisits(patient.id, history);
+      final today = dayString(visitDate);
+      final todayVisit = visitForDay(visits, today);
+      final selected =
+          visits.where((visit) => visit.id == chosenVisit).firstOrNull ??
+          todayVisit;
+      final existing = selected != null;
+      final provisional =
+          selected != null &&
+          session.pending.any(
+            (job) => job.id == selected.id && job.existingVisit == null,
+          );
+      final knownOffline =
+          !existing && !_serverHistory && patient?.lastVisit == today;
+      final busy = saving || picking;
+      return PopScope(
+        canPop: !saving,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(
+              patient == null ? strings.firstVisit : strings.patientVisits,
+            ),
+            actions: [
+              if (patient != null)
+                IconButton(
+                  tooltip: strings.patientDetails,
+                  icon: const Icon(Icons.badge_outlined),
+                  onPressed:
+                      session.online &&
+                          !openingProfile &&
+                          !busy &&
+                          !session.pending.any(
+                            (job) =>
+                                job.patientId == patient.id &&
+                                job.newPatient != null,
+                          )
+                      ? _editProfile
+                      : null,
                 ),
-              if (loadingHistory || openingProfile)
-                const LinearProgressIndicator(),
-              if (dates.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Attach photos to',
+            ],
+          ),
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  patient?.name ?? widget.newPatient!['fullName'] as String,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 8),
+                if (patient == null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      onPressed: busy ? null : _chooseDate,
+                      icon: const Icon(Icons.calendar_today),
+                      label: Text(context.visitDateLabel(today)),
                     ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: dates.any((visit) => visit.id == existing)
-                            ? existing
-                            : '',
-                        isExpanded: true,
-                        onChanged: busy
-                            ? null
-                            : (value) => setState(() => existing = value ?? ''),
-                        items: [
-                          const DropdownMenuItem(
-                            value: '',
-                            child: Text('New visit'),
-                          ),
-                          for (final visit in dates)
-                            DropdownMenuItem(
-                              value: visit.id,
-                              child: Text(
-                                '${visit.date}${visit.createdAt.length >= 16 ? ' · ${DateTime.tryParse(visit.createdAt)?.toLocal().toString().substring(11, 16) ?? ''}' : ''}'
-                                '${visit.kind == 'free-reexam' ? ' · Free re-exam' : ''}',
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                        ],
+                  )
+                else
+                  Text(
+                    strings.visitDate(
+                      context.visitDateLabel(selected?.date ?? today),
+                    ),
+                  ),
+                if (todayVisit != null && selected?.date == today)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(strings.visitRecorded),
+                  ),
+                if (knownOffline)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(strings.visitKnownOffline),
+                  ),
+                if (patient?.freeReExam == true && !existing && !knownOffline)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      strings.freeUntil(
+                        context.visitDateLabel(patient!.reExam!.expiresOn),
                       ),
                     ),
                   ),
-                ),
-              if (patient != null &&
-                  !widget.session.online &&
-                  !loadingHistory &&
-                  dates.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Open this patient online once to save their previous visit dates on this phone.',
-                  ),
-                ),
-              const SizedBox(height: 22),
-              Text(
-                'Prescription photos',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: busy || photos.length >= 8
-                        ? null
-                        : () => _pick(ImageSource.camera),
-                    icon: const Icon(Icons.photo_camera_outlined),
-                    label: const Text('Camera'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: busy || photos.length >= 8
-                        ? null
-                        : () => _pick(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library_outlined),
-                    label: const Text('Gallery'),
-                  ),
-                ],
-              ),
-              if (photos.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final photo in photos)
-                        Stack(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.memory(
-                                photo.bytes,
-                                width: 92,
-                                height: 92,
-                                cacheWidth: 184,
-                                fit: BoxFit.cover,
+                if (loadingHistory || openingProfile)
+                  const LinearProgressIndicator(),
+                if (visits.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: strings.selectVisit,
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: selected?.id ?? '',
+                          isExpanded: true,
+                          onChanged: busy
+                              ? null
+                              : (value) => setState(() => chosenVisit = value),
+                          items: [
+                            if (todayVisit == null)
+                              DropdownMenuItem(
+                                value: '',
+                                child: Text(strings.newVisit),
                               ),
-                            ),
-                            Positioned(
-                              top: 0,
-                              right: 0,
-                              child: IconButton(
-                                tooltip: 'Remove photo',
-                                onPressed: busy
-                                    ? null
-                                    : () =>
-                                          setState(() => photos.remove(photo)),
-                                style: IconButton.styleFrom(
-                                  backgroundColor: Colors.white,
+                            for (final visit in visits)
+                              DropdownMenuItem(
+                                value: visit.id,
+                                child: Text(
+                                  _visitLabel(visit),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                icon: const Icon(Icons.close, size: 18),
                               ),
-                            ),
                           ],
                         ),
-                    ],
-                  ),
-                ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Text(
-                    error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
                   ),
+                if (patient != null &&
+                    !loadingHistory &&
+                    !_serverHistory &&
+                    visits.isEmpty &&
+                    !knownOffline &&
+                    (!session.online || historyFailed))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      session.online
+                          ? strings.historyLoadFailed
+                          : strings.historyOffline,
+                    ),
+                  ),
+                const SizedBox(height: 22),
+                Text(
+                  strings.photos,
+                  style: Theme.of(context).textTheme.titleMedium,
                 ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: busy || (existing.isNotEmpty && photos.isEmpty)
-                    ? null
-                    : _save,
-                child: Text(
-                  saving
-                      ? 'Saving…'
-                      : existing.isNotEmpty
-                      ? 'Queue photos'
-                      : 'Record visit',
+                if (patient != null && selected != null)
+                  VisitPhotoGallery(
+                    key: ValueKey((patient.id, selected.id, provisional)),
+                    session: session,
+                    patientId: patient.id,
+                    visit: selected,
+                    provisional: provisional,
+                  ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: busy || photos.length >= 8
+                          ? null
+                          : () => _pick(ImageSource.camera),
+                      icon: const Icon(Icons.photo_camera_outlined),
+                      label: Text(strings.camera),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: busy || photos.length >= 8
+                          ? null
+                          : () => _pick(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: Text(strings.gallery),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                if (photos.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final photo in photos)
+                          Stack(
+                            children: [
+                              PrescriptionThumbnail(photo: photo),
+                              PositionedDirectional(
+                                top: 0,
+                                end: 0,
+                                child: IconButton.filledTonal(
+                                  tooltip: strings.removePhoto,
+                                  onPressed: busy
+                                      ? null
+                                      : () => setState(
+                                          () => photos.remove(photo),
+                                        ),
+                                  icon: const Icon(Icons.close, size: 18),
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed:
+                      busy || ((existing || knownOffline) && photos.isEmpty)
+                      ? null
+                      : () => _save(selected, provisional: provisional),
+                  child: Text(
+                    saving
+                        ? strings.saving
+                        : existing || knownOffline
+                        ? strings.savePhotos
+                        : strings.recordVisit,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
 }
 
 Uint8List? preparePrescriptionPhoto(Uint8List bytes) {

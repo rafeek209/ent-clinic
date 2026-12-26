@@ -47,16 +47,14 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
           if (!active || !navigator.onLine || auth.currentUser?.uid !== uid) break
           try {
             const profile = visit.newPatient && patientProfile(visit.newPatient)
-            if (!visit.attachToVisitId) {
-              await recordPatientVisit({ ...visit, newPatient: profile })
-              directoryChanged = true
-            }
+            const visitId = visit.attachToVisitId ?? await recordPatientVisit({ ...visit, newPatient: profile })
+            if (!visit.attachToVisitId) directoryChanged = true
             if (!active || auth.currentUser?.uid !== uid) break
             const photos = await Promise.all(visit.photos.map(async (photo) => ({
               id: photo.id,
               bytes: new Uint8Array(await photo.blob.arrayBuffer()),
             })))
-            await saveVisitPrescriptionPhotos(visit.patientId, visit.attachToVisitId ?? visit.id, uid!, photos)
+            await saveVisitPrescriptionPhotos(visit.patientId, visitId, uid!, photos)
             await removePendingNurseVisit(visit.id)
           } catch (error) {
             console.error("Could not sync a nurse visit:", error)
@@ -107,15 +105,17 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
     if (attachToVisitId && !files.length) throw new Error("Choose at least one prescription photo.")
     const creating = !("id" in patient)
     const now = new Date()
+    const pendingTarget = attachToVisitId && pending.find((visit) =>
+      visit.id === attachToVisitId && !visit.attachToVisitId && !creating && visit.patientId === patient.id)
     const entry: PendingNurseVisit = {
       id: crypto.randomUUID(),
       uid,
       patientId: creating ? crypto.randomUUID() : patient.id,
       patientName: patient.fullName,
-      dateStr: creating && patient.lastVisit ? patient.lastVisit : localIsoDate(now),
+      dateStr: pendingTarget ? pendingTarget.dateStr : creating && patient.lastVisit ? patient.lastVisit : localIsoDate(now),
       createdAt: now.toISOString(),
       newPatient: creating ? patient : undefined,
-      attachToVisitId,
+      attachToVisitId: pendingTarget ? undefined : attachToVisitId,
       photos: await Promise.all(files.map(async (file) => ({
         id: crypto.randomUUID(),
         blob: await preparePrescriptionPhoto(file),
