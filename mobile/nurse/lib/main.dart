@@ -4,7 +4,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'app_update.dart';
 import 'clinic_api.dart';
@@ -14,6 +13,7 @@ import 'l10n/generated/clinic_localizations.dart';
 import 'models.dart';
 import 'nurse_session.dart';
 import 'offline_store.dart';
+import 'update_notice.dart';
 import 'visit_screens.dart';
 
 Future<void> main() async {
@@ -45,7 +45,7 @@ class FadyClinic extends StatefulWidget {
 }
 
 class _FadyClinicState extends State<FadyClinic> with WidgetsBindingObserver {
-  NurseRelease? release;
+  final updates = NurseUpdates();
   Timer? _releaseTimer;
   bool _checkingRelease = false;
 
@@ -65,7 +65,7 @@ class _FadyClinicState extends State<FadyClinic> with WidgetsBindingObserver {
     _checkingRelease = true;
     try {
       final available = await NurseRelease.check();
-      if (mounted) setState(() => release = available);
+      if (mounted) updates.offer(available);
     } catch (_) {
       // A network failure must not interrupt the offline clinic workflow.
     } finally {
@@ -76,7 +76,9 @@ class _FadyClinicState extends State<FadyClinic> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     widget.session.foreground = state == AppLifecycleState.resumed;
+    updates.foreground = widget.session.foreground;
     if (widget.session.foreground) {
+      unawaited(updates.onResume());
       unawaited(widget.session.sync());
       unawaited(_checkUpdate());
     }
@@ -86,6 +88,7 @@ class _FadyClinicState extends State<FadyClinic> with WidgetsBindingObserver {
   void dispose() {
     _releaseTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    updates.dispose();
     widget.session.dispose();
     widget.preferences.dispose();
     super.dispose();
@@ -118,7 +121,7 @@ class _FadyClinicState extends State<FadyClinic> with WidgetsBindingObserver {
               );
             }
             if (session.account == null) {
-              return LoginPage(session: session, release: release);
+              return LoginPage(session: session, updates: updates);
             }
             if (!session.approved) {
               return Scaffold(
@@ -158,7 +161,7 @@ class _FadyClinicState extends State<FadyClinic> with WidgetsBindingObserver {
             return DirectoryPage(
               key: ValueKey(session.account!.uid),
               session: session,
-              release: release,
+              updates: updates,
             );
           },
         ),
@@ -167,41 +170,10 @@ class _FadyClinicState extends State<FadyClinic> with WidgetsBindingObserver {
   }
 }
 
-class UpdateNotice extends StatelessWidget {
-  const UpdateNotice({super.key, required this.release});
-  final NurseRelease release;
-
-  @override
-  Widget build(BuildContext context) {
-    final strings = context.text;
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: ListTile(
-        leading: const Icon(Icons.system_update_outlined),
-        title: Text(strings.updateAvailable(release.version)),
-        trailing: TextButton(
-          onPressed: () async {
-            if (!await launchUrl(
-                  release.download,
-                  mode: LaunchMode.externalApplication,
-                ) &&
-                context.mounted) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(SnackBar(content: Text(strings.downloadFailed)));
-            }
-          },
-          child: Text(strings.download),
-        ),
-      ),
-    );
-  }
-}
-
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.session, this.release});
+  const LoginPage({super.key, required this.session, required this.updates});
   final NurseSession session;
-  final NurseRelease? release;
+  final NurseUpdates updates;
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -287,8 +259,7 @@ class _LoginPageState extends State<LoginPage> {
                     const SizedBox(height: 4),
                     Text(strings.nurseSignIn, textAlign: TextAlign.center),
                     const SizedBox(height: 24),
-                    if (widget.release != null)
-                      UpdateNotice(release: widget.release!),
+                    UpdateNotice(updates: widget.updates),
                     TextField(
                       controller: username,
                       enabled: !busy,
@@ -340,9 +311,13 @@ class _LoginPageState extends State<LoginPage> {
 }
 
 class DirectoryPage extends StatefulWidget {
-  const DirectoryPage({super.key, required this.session, this.release});
+  const DirectoryPage({
+    super.key,
+    required this.session,
+    required this.updates,
+  });
   final NurseSession session;
-  final NurseRelease? release;
+  final NurseUpdates updates;
 
   @override
   State<DirectoryPage> createState() => _DirectoryPageState();
@@ -398,8 +373,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (widget.release != null)
-                    UpdateNotice(release: widget.release!),
+                  UpdateNotice(updates: widget.updates),
                   TextField(
                     onChanged: (value) => setState(() => query = value),
                     decoration: InputDecoration(

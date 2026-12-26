@@ -30,7 +30,7 @@
     }
   },
   "download": "Download",
-  "downloadFailed": "Could not open the update download.",
+  "downloadFailed": "Could not download the update.",
   "syncNow": "Sync now",
   "newPatient": "New patient",
   "searchPatients": "Search by name or phone",
@@ -125,5 +125,19 @@
   "photosQueued": "Photos saved. They will upload when online.",
   "photosSaved": "Photos saved.",
   "visitSaveFailed": "Could not save this visit on the device.",
-  "visitAlreadyRecorded": "This patient already has a visit for this date."
+  "visitAlreadyRecorded": "This patient already has a visit for this date.",
+  "updateProgress": "Downloading update… {percent}%",
+  "updateReady": "Update downloaded.",
+  "updateOpeningInstaller": "Opening the Android installer…",
+  "updateInstall": "Install update",
+  "updatePermission": "Allow Fady Clinic to install updates in Android settings, then return to the app.",
+  "updateAllowInstall": "Open Android settings",
+  "updateInstallFailed": "Could not open the Android installer.",
+  "@updateProgress": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  }
 }

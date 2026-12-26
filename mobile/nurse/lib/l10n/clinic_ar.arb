@@ -23,7 +23,7 @@
   "language": "اللغة",
   "updateAvailable": "يتوفر الإصدار {version} من تطبيق عيادة فادي",
   "download": "تنزيل",
-  "downloadFailed": "تعذّر فتح رابط تنزيل التحديث.",
+  "downloadFailed": "تعذّر تنزيل التحديث.",
   "syncNow": "مزامنة الآن",
   "newPatient": "مريض جديد",
   "searchPatients": "البحث بالاسم أو رقم الهاتف",
@@ -83,5 +83,12 @@
   "photosQueued": "تم حفظ الصور وسيتم رفعها عند الاتصال بالإنترنت.",
   "photosSaved": "تم حفظ الصور.",
   "visitSaveFailed": "تعذّر حفظ الزيارة على الجهاز.",
-  "visitAlreadyRecorded": "لهذا المريض زيارة مسجّلة في هذا التاريخ بالفعل."
+  "visitAlreadyRecorded": "لهذا المريض زيارة مسجّلة في هذا التاريخ بالفعل.",
+  "updateProgress": "جارٍ تنزيل التحديث… {percent}٪",
+  "updateReady": "تم تنزيل التحديث.",
+  "updateOpeningInstaller": "جارٍ فتح أداة التثبيت في أندرويد…",
+  "updateInstall": "تثبيت التحديث",
+  "updatePermission": "اسمح لتطبيق عيادة فادي بتثبيت التحديثات في إعدادات أندرويد، ثم عُد إلى التطبيق.",
+  "updateAllowInstall": "فتح إعدادات أندرويد",
+  "updateInstallFailed": "تعذّر فتح أداة التثبيت في أندرويد."
 }
