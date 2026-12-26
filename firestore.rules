@@ -47,7 +47,9 @@ service cloud.firestore {
       allow read, create, update, delete: if isClinicStaff();
 
       match /visits/{visitId} {
-        allow read, create, update, delete: if isClinicStaff();
+        allow read, update, delete: if isClinicStaff();
+        allow create: if isClinicStaff()
+          && !exists(/databases/$(database)/documents/medicalRecords/$(patientId)/removedVisits/$(visitId));
 
         match /prescriptionPhotos/{photoId} {
           allow read, delete: if isClinicStaff();
@@ -83,9 +85,13 @@ service cloud.firestore {
       allow delete: if isClinicStaff();
     }
 
-    match /medicalRecords/{recordId}/{subcollection=**} {
-      allow read, create, update: if isDoctor();
-      allow delete: if isClinicStaff();
+    match /medicalRecords/{recordId}/{visitCollection}/{visitId} {
+      allow read: if isDoctor();
+      allow create, update: if isDoctor()
+        && (visitCollection in ['hiddenDates', 'removedVisits']
+          || (visitCollection in ['visitRecords', 'visitDiagnoses']
+            && existsAfter(/databases/$(database)/documents/patients/$(recordId)/visits/$(visitId))));
+      allow delete: if isClinicStaff() && visitCollection in ['visitRecords', 'visitDiagnoses'];
     }
 
     match /surgeries/{surgeryId} {

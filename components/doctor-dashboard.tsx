@@ -5,7 +5,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { VisitHistory } from "@/components/doctor/visit-history"
-import { grantPatientReExam, recordPatientVisit, subscribePatientVisits, type PatientVisit } from "@/lib/visits"
+import { grantPatientReExam, recordPatientVisit, removePatientVisit, subscribePatientVisits, type PatientVisit } from "@/lib/visits"
 import { localIsoDate } from "@/lib/local-date"
 import { PatientFormDialog } from "@/components/patient-form-dialog"
 import { ThemeToggle } from "@/components/theme-toggle"
@@ -68,6 +68,7 @@ export function DoctorDashboard() {
   const [diagnosisSearchOpen, setDiagnosisSearchOpen] = useState(false)
   const [diagnosisRequest, setDiagnosisRequest] = useState(0)
   const [creatingVisit, setCreatingVisit] = useState(false)
+  const [removingVisit, setRemovingVisit] = useState(false)
   const recordKey = selectedId && (selectedVisitId || legacyOpen)
     ? `${selectedId}/${selectedVisitId ?? "legacy"}`
     : null
@@ -158,13 +159,13 @@ export function DoctorDashboard() {
 
   useEffect(() => {
     function blockUpdate(event: Event) {
-      if (dirtyRef.current || isSavingRecord || uploadingField || creatingVisit || editDialogOpen || addDialogOpen || calendarDialogOpen) {
+      if (dirtyRef.current || isSavingRecord || uploadingField || creatingVisit || removingVisit || editDialogOpen || addDialogOpen || calendarDialogOpen) {
         event.preventDefault()
       }
     }
     window.addEventListener("clinic-before-update", blockUpdate)
     return () => window.removeEventListener("clinic-before-update", blockUpdate)
-  }, [isSavingRecord, uploadingField, creatingVisit, editDialogOpen, addDialogOpen, calendarDialogOpen])
+  }, [isSavingRecord, uploadingField, creatingVisit, removingVisit, editDialogOpen, addDialogOpen, calendarDialogOpen])
 
   // 2. Early returns AFTER all hooks have been executed
   if (authLoading) {
@@ -317,6 +318,30 @@ export function DoctorDashboard() {
     if (selectedId === idToDelete && !openPatient(null)) return
     await deletePatientFromFirestore(idToDelete)
     directory.remove(idToDelete)
+  }
+
+  async function handleRemoveVisit(visit: PatientVisit): Promise<boolean> {
+    if (removingVisit || isSavingRecord || uploadingField || updatingFreeExam || creatingVisit) return false
+    const key = `${visit.patientId}/${visit.id}`
+    const unsaved = recordKeyRef.current === key && dirtyRef.current ? " Unsaved changes will be discarded." : ""
+    if (!window.confirm(`Remove the ${formatDate(visit.dateStr)} visit for ${visit.patientName} from active history? The visit will be archived.${unsaved}`)) return false
+    setRemovingVisit(true)
+    setUploadError(null)
+    try {
+      await removePatientVisit(visit)
+      if (recordKeyRef.current === key) {
+        dirtyRef.current = false
+        openPatient(visit.patientId)
+      }
+      directory.refresh()
+      return true
+    } finally {
+      setRemovingVisit(false)
+    }
+  }
+
+  function removeVisitFromHistory(visit: PatientVisit) {
+    void handleRemoveVisit(visit).catch(() => setUploadError("Could not remove the visit. Please try again."))
   }
 
   function withGalleryPhotos(
@@ -746,18 +771,28 @@ export function DoctorDashboard() {
                   visits={visitHistory}
                   notes={visitNotes}
                   onSelect={(id) => openPatient(selectedId, id)}
+                  onRemove={removeVisitFromHistory}
+                  removing={removingVisit}
                   onOpenLegacy={hasLegacy ? () => openPatient(selectedId, null, true) : undefined}
                 />
               ) : recordError || (selectedVisitId && visitHistory && !selectedVisit) ? (
                 <p role="alert" className="text-sm text-destructive">{recordError || "This visit is unavailable."}</p>
               ) : activeRecord ? (
                 <>
-                  <h3 className="mb-3 text-lg font-semibold">
-                    {legacyOpen ? "Legacy notes" : formatDate(selectedVisit?.dateStr)}
-                    {selectedVisit?.kind === "free-reexam" && (
-                      <span className="ms-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Free re-examination</span>
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <h3 className="text-lg font-semibold">
+                      {legacyOpen ? "Legacy notes" : formatDate(selectedVisit?.dateStr)}
+                      {selectedVisit?.kind === "free-reexam" && (
+                        <span className="ms-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Free re-examination</span>
+                      )}
+                    </h3>
+                    {selectedVisit && (
+                      <Button type="button" variant="outline" size="sm" className="text-destructive"
+                        disabled={removingVisit || isSavingRecord || Boolean(uploadingField)} onClick={() => removeVisitFromHistory(selectedVisit)}>
+                        Remove visit
+                      </Button>
                     )}
-                  </h3>
+                  </div>
                   <MedicalTabs
                     key={recordKey}
                     diagnosisRequest={diagnosisRequest}
@@ -825,8 +860,8 @@ export function DoctorDashboard() {
 
       {logsDialogOpen && (
         <DailyLogsDialog
-          open
           onClose={() => setLogsDialogOpen(false)}
+          onRemoveVisit={handleRemoveVisit}
           onOpenVisit={(visit) => {
             if (openPatient(visit.patientId, visit.id)) setLogsDialogOpen(false)
           }}

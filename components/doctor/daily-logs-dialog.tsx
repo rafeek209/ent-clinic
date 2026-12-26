@@ -1,256 +1,157 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { X, Calendar, Users, Loader2, FileText, UserCheck, Trash2, AlertTriangle, Search } from "lucide-react"
+import { X, Calendar, FileText, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { fetchVisitsForDate, deleteLegacyVisitLog, type PatientVisit } from "@/lib/visits"
-import { formatDate } from "@/lib/patients"
-import { localIsoDate } from "@/lib/local-date"
-import { searchByName } from "@/lib/search"
 import { ScreenPanel } from "@/components/screen-panel"
+import { getProjectedDocument, projectedFields } from "@/lib/firestore-projection"
+import { localIsoDate } from "@/lib/local-date"
+import { formatDate } from "@/lib/patients"
+import { searchByName } from "@/lib/search"
+import { fetchVisitsForDate, hideVisitLog, visitKey, type PatientVisit } from "@/lib/visits"
 
-type DailyLogsDialogProps = {
-  open: boolean
+export function DailyLogsDialog({
+  onClose, onOpenVisit, onRemoveVisit,
+}: {
   onClose: () => void
   onOpenVisit: (visit: PatientVisit) => void
-}
-
-export function DailyLogsDialog({ open, onClose, onOpenVisit }: DailyLogsDialogProps) {
-  const todayStr = localIsoDate()
-  const [selectedDate, setSelectedDate] = useState<string>(todayStr)
+  onRemoveVisit: (visit: PatientVisit) => Promise<boolean>
+}) {
+  const [date, setDate] = useState(localIsoDate)
   const [visits, setVisits] = useState<PatientVisit[]>([])
-  const [loading, setLoading] = useState(false)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [deletingVisit, setDeletingVisit] = useState<PatientVisit | null>(null)
-  const [isDeleting, setIsDeleting] = useState(false)
-  const [visitQuery, setVisitQuery] = useState("")
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [active, setActive] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const [query, setQuery] = useState("")
 
   useEffect(() => {
-    if (!open) return
+    let current = true
+    setActive(null)
+    setError("")
+    setLoading(true)
+    setLoadError(false)
+    void fetchVisitsForDate(date).then((rows) => {
+      if (current) setVisits(rows)
+    }).catch(() => {
+      if (current) setLoadError(true)
+    }).finally(() => {
+      if (current) setLoading(false)
+    })
+    return () => { current = false }
+  }, [date])
 
-    async function loadLogs() {
-      setLoading(true)
-      setLoadError(null)
-      try {
-        const data = await fetchVisitsForDate(selectedDate)
-        setVisits(data)
-      } catch (err) {
-        console.error("Error loading daily visit logs:", err)
-        setVisits([])
-        setLoadError("Could not load visit logs from the clinic database.")
-      } finally {
-        setLoading(false)
-      }
-    }
+  const filtered = useMemo(() => searchByName(visits, query), [visits, query])
 
-    loadLogs()
-  }, [open, selectedDate])
-
-  const filteredVisits = useMemo(
-    () => searchByName(visits, visitQuery),
-    [visits, visitQuery]
-  )
-
-  if (!open) return null
-
-  async function handleConfirmDelete() {
-    if (!deletingVisit) return
-    setIsDeleting(true)
+  async function remove(visit: PatientVisit, logOnly: boolean) {
+    if (busy) return
+    if (logOnly && !window.confirm("Hide this entry from Daily Logs and keep the visit in the patient’s history?")) return
+    setBusy(true)
+    setError("")
     try {
-      await deleteLegacyVisitLog(deletingVisit)
-      setVisits((prev) => prev.filter((v) => v.id !== deletingVisit.id))
-      setDeletingVisit(null)
-      setDeleteError(null)
-    } catch (err) {
-      console.error("Error deleting visit:", err)
-      setDeleteError("Could not delete this visit log. Please try again.")
+      if (logOnly) await hideVisitLog(visit)
+      else if (!await onRemoveVisit(visit)) return
+      setVisits((previous) => previous.filter((item) => visitKey(item) !== visitKey(visit)))
+    } catch {
+      setError(logOnly ? "Could not hide the log entry." : "Could not remove the visit.")
     } finally {
-      setIsDeleting(false)
+      setBusy(false)
     }
   }
 
   return (
-    <ScreenPanel labelledBy="logs-dialog-title" onClose={onClose} maxWidthClass="md:max-w-2xl">
-        <header className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-6 sm:py-4">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <FileText className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 id="logs-dialog-title" className="text-lg font-semibold text-foreground">
-                Daily Patient Visit Logs
-              </h2>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </header>
-
-        {/* Controls & Summary */}
-        <div className="flex flex-col gap-3 border-b border-border bg-muted/40 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <Calendar className="h-4 w-4 text-muted-foreground" />
-            <label htmlFor="log-date-picker" className="text-sm font-medium text-foreground">
-              Select Date:
-            </label>
-            <input
-              id="log-date-picker"
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="rounded-lg border border-input bg-background px-3 py-1.5 text-sm text-foreground outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 rounded-lg bg-primary/10 px-3.5 py-1.5 text-primary">
-            <Users className="h-4 w-4" />
-            <span className="text-xs font-semibold">
-              Total Visits: <span className="text-sm">{filteredVisits.length}</span>
-            </span>
-          </div>
+    <ScreenPanel labelledBy="logs-dialog-title" onClose={onClose} closeDisabled={busy} maxWidthClass="md:max-w-2xl">
+      <header className="flex items-center justify-between border-b border-border p-4">
+        <div className="flex items-center gap-2">
+          <FileText className="size-5 text-primary" aria-hidden="true" />
+          <h2 id="logs-dialog-title" className="text-lg font-semibold">Daily Patient Visit Logs</h2>
         </div>
-
-        <div className="border-b border-border px-4 py-3">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="search"
-              value={visitQuery}
-              onChange={(e) => setVisitQuery(e.target.value)}
-              placeholder="Search visit logs by patient name..."
-              aria-label="Search visit logs by patient name"
-              className="w-full rounded-lg border border-input bg-background py-2 pl-9 pr-3 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/30"
-            />
-          </div>
+        <Button type="button" size="icon" variant="ghost" disabled={busy} onClick={onClose} aria-label="Close">
+          <X className="size-5" />
+        </Button>
+      </header>
+      <div className="space-y-3 border-b border-border p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <Calendar className="size-4" aria-hidden="true" />
+            Visit date
+            <input type="date" value={date} disabled={busy} onChange={(event) => {
+              if (event.target.value) setDate(event.target.value)
+            }} className="rounded-lg border border-input bg-background px-3 py-1.5" />
+          </label>
+          {!loading && !loadError && <span className="text-sm text-muted-foreground">{filtered.length} visits</span>}
         </div>
-
-        {/* Logged Visits List */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          {loading ? (
-            <div className="flex h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin text-primary" />
-              <span>Searching visit subcollections...</span>
-            </div>
-          ) : loadError ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <p className="text-sm font-medium text-destructive">{loadError}</p>
-            </div>
-          ) : visits.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground mb-2">
-                <Calendar className="h-6 w-6" />
-              </div>
-              <p className="text-sm font-medium text-foreground">No visits recorded for {formatDate(selectedDate)}</p>
-            </div>
-          ) : filteredVisits.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <p className="text-sm font-medium text-foreground">No matching visit logs</p>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-muted-foreground px-3 py-1">
-                <span>Patient Name</span>
-                <span>Logged Date / Time</span>
-              </div>
-              {filteredVisits.map((visit) => (
-                <div
-                  key={visit.id}
-                  className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 shadow-xs hover:border-primary/40 transition-colors sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                      <UserCheck className="h-4 w-4" />
-                    </span>
-                    <span dir="auto" className="text-sm font-semibold text-foreground">
-                      {visit.patientName}
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
+          aria-label="Search visit logs by patient name" placeholder="Search by patient name"
+          className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm" />
+      </div>
+      <div className="flex-1 overflow-y-auto p-4">
+        {error && <p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
+        {loading ? <p role="status" className="flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Loading visits…</p>
+          : loadError ? <p role="alert" className="text-sm text-destructive">Could not load visit logs.</p>
+          : !filtered.length ? <p className="text-sm text-muted-foreground">{visits.length ? "No matching visits." : "No log entries for this date."}</p>
+          : <ul className="space-y-3">
+            {filtered.map((visit) => {
+              const key = visitKey(visit)
+              const created = new Date(visit.createdAt)
+              return (
+                <li key={key} className="space-y-3 rounded-lg border border-border bg-card p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p dir="auto" className="font-semibold">{visit.patientName}</p>
+                    <span className="text-sm text-muted-foreground">
+                      {formatDate(visit.dateStr)}
+                      {Number.isFinite(created.getTime()) && ` · ${created.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
+                      {visit.kind === "free-reexam" && " · Free re-examination"}
                     </span>
                   </div>
-                  <div className="text-right flex items-center gap-4">
-                    <div>
-                      <span className="block text-xs font-medium text-foreground">
-                        {formatDate(visit.dateStr)}
-                      </span>
-                      <span className="block text-[11px] text-muted-foreground font-mono">
-                        {new Date(visit.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-                    <Button type="button" variant="outline" size="sm" onClick={() => onOpenVisit(visit)}>
-                      Open visit
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" size="sm" onClick={() => onOpenVisit(visit)} disabled={busy}>Open full visit</Button>
+                    <Button type="button" size="sm" variant="outline" aria-expanded={active === key} onClick={() => setActive(active === key ? null : key)}>
+                      {active === key ? "Hide summary" : "Show reason and diagnosis"}
                     </Button>
-                    {!visit.kind && (
-                      <button
-                        type="button"
-                        onClick={() => setDeletingVisit(visit)}
-                        className="p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive rounded-md transition-colors"
-                        title="Delete log entry"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
+                    <Button type="button" size="sm" variant="ghost" onClick={() => void remove(visit, true)} disabled={busy}>Hide log entry</Button>
+                    <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(visit, false)} disabled={busy}>Remove visit</Button>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <footer className="flex justify-end border-t border-border px-4 py-3 sm:px-6">
-          <Button variant="outline" onClick={onClose} className="w-full sm:w-auto">
-            Close
-          </Button>
-        </footer>
-
-      {deletingVisit && (
-        <ScreenPanel
-          labelledBy="delete-visit-title"
-          onClose={() => setDeletingVisit(null)}
-          closeDisabled={isDeleting}
-          maxWidthClass="md:max-w-md"
-          zClass="z-[60]"
-        >
-          <div className="flex flex-1 flex-col justify-center p-6">
-            <div className="mb-3 flex items-center gap-3 text-destructive">
-              <div className="flex size-10 items-center justify-center rounded-full bg-destructive/10">
-                <AlertTriangle className="size-5" />
-              </div>
-              <h3 id="delete-visit-title" className="text-lg font-semibold text-foreground">Confirm Deletion</h3>
-            </div>
-            <p className="mb-6 text-sm text-muted-foreground">
-              Delete this visit log entry? This cannot be undone.
-              <br /><br />
-              Note: This will only remove this specific log entry from the visits record.
-            </p>
-            {deleteError && (
-              <p className="mb-4 text-sm text-destructive">{deleteError}</p>
-            )}
-            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
-              <Button
-                variant="outline"
-                onClick={() => setDeletingVisit(null)}
-                disabled={isDeleting}
-                className="w-full sm:w-auto"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleConfirmDelete}
-                disabled={isDeleting}
-                className="w-full bg-destructive text-destructive-foreground hover:bg-destructive/90 sm:w-auto"
-              >
-                {isDeleting ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
-                Confirm Delete
-              </Button>
-            </div>
-          </div>
-        </ScreenPanel>
-      )}
+                  {active === key && <VisitSummary key={key} visit={visit} />}
+                </li>
+              )
+            })}
+          </ul>}
+      </div>
     </ScreenPanel>
+  )
+}
+
+function VisitSummary({ visit }: { visit: PatientVisit }) {
+  const [summary, setSummary] = useState<{ reason?: string; diagnosis?: string } | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    void getProjectedDocument(
+      ["medicalRecords", visit.patientId, "visitRecords", visit.id],
+      ["visitReason", "diagnosis"], controller.signal,
+    ).then((record) => {
+      if (controller.signal.aborted) return
+      const fields = projectedFields(record?.fields)
+      setSummary({
+        reason: typeof fields.visitReason === "string" ? fields.visitReason : undefined,
+        diagnosis: typeof fields.diagnosis === "string" ? fields.diagnosis : undefined,
+      })
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true)
+    })
+    return () => controller.abort()
+  }, [visit.patientId, visit.id])
+
+  if (failed) return <p role="alert" className="text-sm text-destructive">Could not load the visit summary.</p>
+  if (!summary) return <p role="status" className="text-sm text-muted-foreground">Loading visit summary…</p>
+  return (
+    <dl className="space-y-2 border-t border-border pt-3 text-sm">
+      <dt className="font-medium">Reason</dt>
+      <dd dir="auto" className="whitespace-pre-wrap break-words">{summary.reason || "No reason recorded"}</dd>
+      <dt className="font-medium">Diagnosis</dt>
+      <dd dir="auto" className="whitespace-pre-wrap break-words">{summary.diagnosis || "No diagnosis recorded"}</dd>
+    </dl>
   )
 }

@@ -1,11 +1,11 @@
 import {
   collection,
   collectionGroup,
-  deleteDoc,
   doc,
   getDocFromServer,
   getDocs,
   getDocsFromServer,
+  deleteField,
   onSnapshot,
   query,
   runTransaction,
@@ -212,11 +212,99 @@ export function subscribePatientVisits(
 }
 
 export async function fetchVisitsForDate(dateStr: string): Promise<PatientVisit[]> {
-  const snapshot = await getDocs(query(collectionGroup(db, "visits"), where("dateStr", "==", dateStr)))
-  return snapshot.docs.map(parseVisit)
+  const [snapshot, hidden] = await Promise.all([
+    getDocs(query(collectionGroup(db, "visits"), where("dateStr", "==", dateStr))),
+    getDocFromServer(hiddenLogsForDate(dateStr)),
+  ])
+  const hiddenIds = new Set<string>(hidden.data()?.visits ?? [])
+  return snapshot.docs.map(parseVisit).filter((visit) => !hiddenIds.has(visitKey(visit)))
 }
 
-export async function deleteLegacyVisitLog(visit: PatientVisit): Promise<void> {
-  if (visit.kind) throw new Error("This visit is part of the patient's medical history.")
-  await deleteDoc(doc(patientVisits(visit.patientId), visit.id))
+export function visitKey(visit: Pick<PatientVisit, "id" | "patientId">): string {
+  return `${visit.patientId}/${visit.id}`
+}
+
+function hiddenLogsForDate(dateStr: string) {
+  return doc(db, "medicalRecords", "__dailyVisitLogs", "hiddenDates", dateStr)
+}
+
+export async function hideVisitLog(visit: PatientVisit): Promise<void> {
+  const ref = hiddenLogsForDate(visit.dateStr)
+  await runTransaction(db, async (transaction) => {
+    const previous = await transaction.get(ref)
+    const keys = new Set<string>(previous.data()?.visits ?? [])
+    keys.add(visitKey(visit))
+    transaction.set(ref, { visits: [...keys] })
+  })
+}
+
+export async function removePatientVisit(visit: PatientVisit): Promise<void> {
+  const patientRef = doc(db, "patients", visit.patientId)
+  const visits = patientVisits(visit.patientId)
+  const visitRef = doc(visits, visit.id)
+  const recordRef = doc(db, "medicalRecords", visit.patientId)
+  const archive = doc(recordRef, "removedVisits", visit.id)
+  const diagnosis = doc(recordRef, "visitDiagnoses", visit.id)
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const before = await getDocFromServer(patientRef)
+    if (!before.exists()) return
+    const revision = before.data().reExamRevision ?? 0
+    const [history, grants] = await Promise.all([
+      getDocsFromServer(visits),
+      getDocsFromServer(collection(patientRef, "reExamGrants")),
+    ])
+
+    const finished = await runTransaction(db, async (tx) => {
+      const [patient, target] = await Promise.all([tx.get(patientRef), tx.get(visitRef)])
+      if (!patient.exists() || !target.exists()) return true
+      const data = patient.data()
+      if ((data.reExamRevision ?? 0) !== revision) return false
+
+      const remaining = history.docs.filter((item) => item.id !== visit.id).map(parseVisit)
+      const oldKinds = new Map(remaining.map((item) => [item.id, item.kind]))
+      const events: ReExamEvent[] = [
+        ...remaining.filter((item) => item.kind).map((item) => ({
+          id: item.id, dateStr: item.dateStr, createdAt: item.createdAt, type: "visit" as const,
+        })),
+        ...grants.docs.map((item) => ({
+          id: item.id, dateStr: item.data().dateStr, createdAt: item.data().createdAt, type: "grant" as const,
+        })),
+      ]
+      events.sort(compareReExamEvents)
+      const previousBaseline = revision ? data.legacyReExamWindow ?? null : storedReExamWindow(data)
+      const baseline = !target.data().kind && previousBaseline?.startsOn === target.data().dateStr ? null : previousBaseline
+      let window = baseline
+      for (const event of events) {
+        const outcome = applyReExamEvent(window, event)
+        window = outcome.window
+        if (event.type === "visit" && outcome.kind !== oldKinds.get(event.id)) {
+          tx.update(doc(visits, event.id), { kind: outcome.kind })
+        }
+      }
+      const visitDates = remaining.map((item) => item.dateStr).filter(Boolean)
+      if (baseline) visitDates.push(baseline.startsOn)
+      const lastDate = visitDates.sort().at(-1)
+      const [year, month, day] = lastDate?.split("-").map(Number) ?? []
+
+      tx.set(archive, { ...target.data(), removedAt: serverTimestamp() })
+      tx.delete(visitRef)
+      tx.delete(diagnosis)
+      tx.update(patientRef, {
+        lastVisitDate: lastDate ?? deleteField(),
+        "last visit": year && month && day
+          ? Timestamp.fromDate(new Date(year, month - 1, day))
+          : deleteField(),
+        lastVisit: deleteField(),
+        reExamWindow: window,
+        legacyReExamWindow: baseline,
+        lastReExamEvent: events.at(-1) ?? null,
+        reExamRevision: revision + 1,
+        directoryUpdatedAt: serverTimestamp(),
+      })
+      return true
+    })
+    if (finished) return
+  }
+  throw new Error("The visit history was updated at the same time. Please retry.")
 }
