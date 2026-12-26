@@ -67,14 +67,32 @@ void main() {
         'fullName': 'أحمد محمود',
         'phones': [],
         'phone': '555-0123',
+        'address': 'الأقصر الجديدة',
         'lastVisitDate': '2026-12-01',
       });
       expect(findPatients([patient], 'احم'), [patient]);
-      expect(findPatients([patient], '5550123'), [patient]);
-      expect(findPatients([patient], '٥٥۵۰١٢٣'), [patient]);
+      expect(findPatients([patient], 'الاقصر'), [patient]);
+      expect(findPatients([patient], 'احمد الاقصر'), [patient]);
+      expect(findPatients([patient], '٥٥۵۰١٢٣'), isEmpty);
       expect(PatientEntry.read('a', patient.json).name, patient.name);
     },
   );
+
+  test('a new complaint preserves the available re-examination', () {
+    final before = ReExamWindow.open('2026-12-01');
+    final regular = applyVisitPolicy(
+      before,
+      const PolicyEvent('a', '2026-12-07', '', requestedKind: 'regular'),
+    );
+    expect(regular.kind, 'regular');
+    expect(regular.window.used, isFalse);
+    final next = applyVisitPolicy(
+      regular.window,
+      const PolicyEvent('b', '2026-12-10', '', requestedKind: 'free-reexam'),
+    );
+    expect(next.kind, 'free-reexam');
+    expect(next.window.used, isTrue);
+  });
 
   test('visit selection keeps the same patient visit on the selected day', () {
     const earlier = VisitEntry('earlier', '2026-12-01', '', 'regular');

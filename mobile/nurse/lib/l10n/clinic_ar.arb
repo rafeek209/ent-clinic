@@ -26,8 +26,8 @@
   "downloadFailed": "تعذّر تنزيل التحديث.",
   "syncNow": "مزامنة الآن",
   "newPatient": "مريض جديد",
-  "searchPatients": "البحث بالاسم أو رقم الهاتف",
-  "freeReexam": "إعادة كشف مجانية",
+  "searchPatients": "البحث بالاسم أو المنطقة",
+  "freeReexam": "إعادة كشف",
   "patientCount": "عدد المرضى: {count}",
   "pendingCount": "بانتظار المزامنة: {count}",
   "connected": "متصل بالإنترنت",
@@ -94,5 +94,12 @@
   "deletePhoto": "حذف الصورة",
   "deletePhotoQuestion": "حذف الصورة من الزيارة؟",
   "photoDeleteOffline": "اتصل بالإنترنت لحذف الصورة.",
-  "photoDeleteFailed": "تعذّر حذف الصورة."
+  "photoDeleteFailed": "تعذّر حذف الصورة.",
+  "availableReexams": "إعادات الكشف المتاحة",
+  "visitType": "نوع الزيارة",
+  "regularVisit": "زيارة جديدة",
+  "reexamVisit": "إعادة كشف",
+  "reexamUnavailable": "إعادة الكشف لم تعد متاحة.",
+  "recordAsNewVisit": "تسجيل كزيارة جديدة",
+  "refinePatientSearch": "أضف حروفًا لتضييق نتائج البحث."
 }

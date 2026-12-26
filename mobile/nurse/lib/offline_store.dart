@@ -147,6 +147,24 @@ class OfflineStore {
         .toList();
   }
 
+  Future<void> classifyAsNewVisit(String uid, String jobId) async {
+    await _db.transaction((tx) async {
+      final job = (await _readJobs(
+        tx,
+        uid,
+      )).where((item) => item.id == jobId).firstOrNull;
+      if (job == null) return;
+      await tx.update(
+        'jobs',
+        {
+          'value': jsonEncode({...job.json, 'requestedKind': 'regular'}),
+        },
+        where: 'uid = ? AND id = ?',
+        whereArgs: [uid, jobId],
+      );
+    });
+  }
+
   Future<void> queue(String uid, VisitJob job, List<QueuedPhoto> photos) async {
     await _db.transaction((tx) async {
       var target = job;

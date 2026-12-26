@@ -54,11 +54,18 @@ class ReExamWindow {
 }
 
 class PolicyEvent implements Comparable<PolicyEvent> {
-  const PolicyEvent(this.id, this.date, this.createdAt, {this.grant = false});
+  const PolicyEvent(
+    this.id,
+    this.date,
+    this.createdAt, {
+    this.grant = false,
+    this.requestedKind,
+  });
   final String id;
   final String date;
   final String createdAt;
   final bool grant;
+  final String? requestedKind;
 
   factory PolicyEvent.read(String id, Json data, {bool grant = false}) =>
       PolicyEvent(
@@ -66,6 +73,7 @@ class PolicyEvent implements Comparable<PolicyEvent> {
         data['dateStr'] as String? ?? '',
         data['createdAt'] as String? ?? '',
         grant: grant,
+        requestedKind: data['requestedKind'] as String?,
       );
 
   Json get json => {
@@ -73,6 +81,7 @@ class PolicyEvent implements Comparable<PolicyEvent> {
     'dateStr': date,
     'createdAt': createdAt,
     'type': grant ? 'grant' : 'visit',
+    if (requestedKind != null) 'requestedKind': requestedKind,
   };
 
   @override
@@ -93,7 +102,7 @@ class PolicyEvent implements Comparable<PolicyEvent> {
       event.date.compareTo(window.expiresOn) > 0) {
     return (window: ReExamWindow.open(event.date), kind: 'regular');
   }
-  if (window.available(event.date)) {
+  if (event.requestedKind != 'regular' && window.available(event.date)) {
     return (
       window: ReExamWindow(window.startsOn, window.expiresOn, true),
       kind: 'free-reexam',
@@ -119,51 +128,52 @@ class PatientEntry {
   const PatientEntry({
     required this.id,
     required this.name,
-    required this.phones,
+    this.address = '',
     this.lastVisit,
     this.reExam,
     this.pending = false,
   });
   final String id;
   final String name;
-  final List<String> phones;
+  final String address;
   final String? lastVisit;
   final ReExamWindow? reExam;
   final bool pending;
 
   factory PatientEntry.read(String id, Json data) {
-    final rawPhones = data['phones'];
-    final phone = data['phone'];
-    final phones =
-        (rawPhones is List && rawPhones.isNotEmpty
-                ? rawPhones.whereType<String>()
-                : [if (phone is String) phone])
-            .where((value) => value.trim().isNotEmpty && value != 'N/A')
-            .toList();
     final date = clinicDate(data);
     return PatientEntry(
       id: id,
       name: data['fullName'] as String? ?? '',
-      phones: phones,
+      address: data['address'] as String? ?? '',
       lastVisit: date,
       reExam: currentWindow(data, date),
     );
   }
 
-  PatientEntry withPending(String date) => PatientEntry(
+  PatientEntry withPending(VisitJob visit) => PatientEntry(
     id: id,
     name: name,
-    phones: phones,
+    address: address,
     pending: true,
-    lastVisit: lastVisit == null || lastVisit!.compareTo(date) < 0
-        ? date
+    lastVisit: lastVisit == null || lastVisit!.compareTo(visit.date) < 0
+        ? visit.date
         : lastVisit,
+    reExam: applyVisitPolicy(
+      reExam,
+      PolicyEvent(
+        visit.id,
+        visit.date,
+        visit.createdAt,
+        requestedKind: visit.requestedKind,
+      ),
+    ).window,
   );
 
   Json get json => {
     'id': id,
     'fullName': name,
-    'phones': phones,
+    'address': address,
     'lastVisitDate': lastVisit,
     'reExamWindow': reExam?.json,
   };
@@ -221,6 +231,7 @@ enum NurseFailure implements Exception {
   signInAgain,
   verifyOnline,
   offlineStorage,
+  reExamUnavailable,
 }
 
 VisitEntry? visitForDay(Iterable<VisitEntry> visits, String date) =>
@@ -236,6 +247,7 @@ class VisitJob {
     this.newPatient,
     this.existingVisit,
     this.resolveVisitByDate = false,
+    this.requestedKind,
   });
   final String id;
   final String patientId;
@@ -245,6 +257,7 @@ class VisitJob {
   final Json? newPatient;
   final String? existingVisit;
   final bool resolveVisitByDate;
+  final String? requestedKind;
 
   VisitJob attachTo(String visit, {required bool provisional}) => VisitJob(
     id: id,
@@ -255,6 +268,7 @@ class VisitJob {
     newPatient: newPatient,
     existingVisit: visit,
     resolveVisitByDate: provisional,
+    requestedKind: requestedKind,
   );
 
   factory VisitJob.read(Json data) => VisitJob(
@@ -266,6 +280,7 @@ class VisitJob {
     newPatient: (data['newPatient'] as Map?)?.cast<String, dynamic>(),
     existingVisit: data['existingVisit'] as String?,
     resolveVisitByDate: data['resolveVisitByDate'] == true,
+    requestedKind: data['requestedKind'] as String?,
   );
 
   Json get json => {
@@ -277,6 +292,7 @@ class VisitJob {
     'newPatient': newPatient,
     'existingVisit': existingVisit,
     'resolveVisitByDate': resolveVisitByDate,
+    'requestedKind': requestedKind,
   };
 }
 
@@ -302,45 +318,95 @@ class DirectorySnapshot {
         )
         .toList(),
     readTime: data['readTime'] as String?,
-    fullSync: DateTime.tryParse(data['fullSync'] as String? ?? ''),
+    fullSync: data['addressProjection'] == true
+        ? DateTime.tryParse(data['fullSync'] as String? ?? '')
+        : null,
   );
 
   Json get json => {
     'patients': patients.map((patient) => patient.json).toList(),
     'readTime': readTime,
     'fullSync': fullSync?.toIso8601String(),
+    'addressProjection': true,
   };
 }
 
-String _searchText(String value) =>
-    latinDigits(value)
-        .toLowerCase()
-        .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
-        .replaceAll('ى', 'ي')
-        .replaceAll('ة', 'ه')
-        .replaceAll(RegExp(r'[\u064B-\u065F\u0670\u0640]'), '')
-        .replaceAll(RegExp(r'[^a-z0-9\u0600-\u06ff\s]'), ' ')
-        .trim();
+String normalizePatientSearch(String value) => latinDigits(value)
+    .toLowerCase()
+    .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
+    .replaceAll(RegExp(r'[ىئی]'), 'ي')
+    .replaceAll(RegExp(r'[ةہ]'), 'ه')
+    .replaceAll('ؤ', 'و')
+    .replaceAll('ک', 'ك')
+    .replaceAll(
+      RegExp(r'[\u0610-\u061A\u064B-\u065F\u0670\u0640\u06D6-\u06ED]'),
+      '',
+    )
+    .replaceAll(RegExp(r'[^a-z0-9\u0621-\u06ff\s]'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
 
 List<PatientEntry> findPatients(Iterable<PatientEntry> patients, String query) {
-  final text = _searchText(query);
-  if (text.isEmpty) return patients.toList();
-  if (RegExp(r'^\d[\d\s]*$').hasMatch(text)) {
-    final digits = text.replaceAll(' ', '');
-    return patients
-        .where(
-          (patient) => patient.phones.any(
-            (phone) =>
-                latinDigits(phone)
-                    .replaceAll(RegExp(r'\D'), '')
-                    .contains(digits),
-          ),
-        )
-        .toList();
+  final text = normalizePatientSearch(query);
+  final terms = text.isEmpty ? <String>[] : text.split(' ');
+  final acrossDirectory = text.isNotEmpty;
+  final today = dayString(DateTime.now());
+  final hits = <({PatientEntry patient, int score})>[];
+  for (final patient in patients) {
+    if (!acrossDirectory &&
+        (!patient.freeReExam || patient.lastVisit == today)) {
+      continue;
+    }
+    final name = normalizePatientSearch(patient.name);
+    final address = normalizePatientSearch(patient.address);
+    final words = '$name $address'.split(' ');
+    if (!terms.every(
+      (term) => words.any(
+        (word) =>
+            word.contains(term) ||
+            (term.length >= 4 && _withinOneEdit(term, word)),
+      ),
+    )) {
+      continue;
+    }
+    final score = text.isEmpty
+        ? 0
+        : name == text
+        ? 4
+        : name.startsWith(text)
+        ? 3
+        : name.contains(text)
+        ? 2
+        : address.contains(text)
+        ? 1
+        : 0;
+    hits.add((patient: patient, score: score));
   }
-  final terms = text.split(RegExp(r'\s+'));
-  return patients.where((patient) {
-    final name = _searchText(patient.name);
-    return terms.every(name.contains);
-  }).toList();
+  hits.sort((a, b) {
+    final relevance = b.score.compareTo(a.score);
+    return relevance != 0
+        ? relevance
+        : a.patient.name.compareTo(b.patient.name);
+  });
+  return hits.map((hit) => hit.patient).toList();
+}
+
+bool _withinOneEdit(String term, String word) {
+  if ((term.length - word.length).abs() > 1) return false;
+  if (term.length == word.length) {
+    var differences = 0;
+    for (var index = 0; index < term.length; index++) {
+      if (term[index] != word[index] && ++differences > 1) return false;
+    }
+    return true;
+  }
+  final shorter = term.length < word.length ? term : word;
+  final longer = term.length < word.length ? word : term;
+  var matched = 0;
+  for (var index = 0; index < longer.length; index++) {
+    if (matched < shorter.length && shorter[matched] == longer[index]) {
+      matched++;
+    }
+  }
+  return matched == shorter.length;
 }

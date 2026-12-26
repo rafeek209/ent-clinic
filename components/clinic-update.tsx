@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react"
 import { RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useClinicLocale } from "@/components/clinic-locale"
 
 const currentRelease = process.env.NEXT_PUBLIC_CLINIC_RELEASE
 
 export function ClinicUpdate() {
+  const { t } = useClinicLocale()
   const [update, setUpdate] = useState(false)
   const [blocked, setBlocked] = useState(false)
 
@@ -57,15 +59,15 @@ export function ClinicUpdate() {
   return (
     <div className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[55] mx-auto flex max-w-sm items-center gap-3 rounded-lg border border-border bg-card p-3 shadow-lg">
       <div className="min-w-0 flex-1" role="status">
-        <p className="text-sm font-semibold">Clinic update available</p>
+        <p className="text-sm font-semibold">{t("Clinic update available")}</p>
         {blocked && (
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Finish or close any open edits, then update while online.
+            {t("Finish or close any open edits, then update while online.")}
           </p>
         )}
       </div>
       <Button size="sm" onClick={applyUpdate}>
-        <RefreshCw aria-hidden="true" className="size-4" /> Update now
+        <RefreshCw aria-hidden="true" className="size-4" /> {t("Update now")}
       </Button>
     </div>
   )

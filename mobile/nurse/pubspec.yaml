@@ -1,7 +1,7 @@
 name: nurse
 description: Native ENT Clinic nurse app for patient check-in and prescription capture.
 publish_to: none
-version: 2.2.1+5
+version: 2.3.0+6
 
 environment:
   sdk: ^3.13.7

@@ -16,16 +16,36 @@ const ARABIC_CHAR_MAP: Record<string, string> = {
   ى: "ي",
   ؤ: "و",
   ئ: "ي",
+  ی: "ي",
+  ک: "ك",
+  ہ: "ه",
 }
 
 export function normalizeSearch(value: string): string {
   return value
+    .normalize("NFKC")
     .toLowerCase()
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
-    .replace(/[أإآٱةىؤئ]/g, (char) => ARABIC_CHAR_MAP[char] || char)
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u0640\u06D6-\u06ED]/g, "")
+    .replace(/[أإآٱةىؤئیکہ]/g, (char) => ARABIC_CHAR_MAP[char] || char)
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
+}
+
+export function searchNursePatients<T extends { fullName: string; address?: string; freeReExam?: boolean }>(patients: T[], query: string): T[] {
+  const normalized = normalizeSearch(query)
+  const terms = normalized.split(" ").filter(Boolean)
+  const allPatients = Boolean(normalized)
+  const available = allPatients ? patients : patients.filter((patient) => patient.freeReExam)
+  return available.map((patient) => {
+    const text = normalizeSearch(`${patient.fullName} ${patient.address ?? ""}`)
+    const words = text.split(" ")
+    const matches = terms.every((term) => words.some((word) => word.includes(term) ||
+      (term.length >= 4 && levenshtein(term, word) <= 1)))
+    return { patient, matches, score: bestSimilarityScore(normalized, [patient.fullName, patient.address ?? "", text]) }
+  }).filter((entry) => entry.matches)
+    .sort((a, b) => b.score - a.score || a.patient.fullName.localeCompare(b.patient.fullName, ["ar", "en"]))
+    .map((entry) => entry.patient)
 }
 
 export function levenshtein(a: string, b: string): number {

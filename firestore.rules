@@ -27,6 +27,12 @@ service cloud.firestore {
       return isDoctor() || isNurse();
     }
 
+    function respectsVisitChoice() {
+      return !('requestedKind' in request.resource.data)
+        || (request.resource.data.requestedKind in ['regular', 'free-reexam']
+          && (request.resource.data.requestedKind != 'regular' || request.resource.data.kind == 'regular'));
+    }
+
     function isValidInvestigationSummary() {
       return request.resource.data.keys().hasOnly(['label', 'updatedAt'])
         && request.resource.data.label is string
@@ -44,11 +50,16 @@ service cloud.firestore {
     }
 
     match /patients/{patientId} {
-      allow read, create, update, delete: if isClinicStaff();
+      allow read, create, update: if isClinicStaff();
+      allow delete: if isDoctor();
 
       match /visits/{visitId} {
-        allow read, update, delete: if isClinicStaff();
+        allow read: if isClinicStaff();
+        allow update: if isClinicStaff() && respectsVisitChoice()
+          && (!('requestedKind' in resource.data) || request.resource.data.requestedKind == resource.data.requestedKind);
+        allow delete: if isDoctor();
         allow create: if isClinicStaff()
+          && respectsVisitChoice()
           && !exists(/databases/$(database)/documents/medicalRecords/$(patientId)/removedVisits/$(visitId));
 
         match /prescriptionPhotos/{photoId} {
@@ -67,8 +78,8 @@ service cloud.firestore {
       }
 
       match /reExamGrants/{grantId} {
-        allow read, delete: if isClinicStaff();
-        allow create: if isDoctor();
+        allow read: if isClinicStaff();
+        allow create, delete: if isDoctor();
       }
     }
 
@@ -81,8 +92,7 @@ service cloud.firestore {
     }
 
     match /medicalRecords/{recordId} {
-      allow read, create, update: if isDoctor();
-      allow delete: if isClinicStaff();
+      allow read, create, update, delete: if isDoctor();
     }
 
     match /medicalRecords/{recordId}/{visitCollection}/{visitId} {
@@ -91,21 +101,18 @@ service cloud.firestore {
         && (visitCollection in ['hiddenDates', 'removedVisits']
           || (visitCollection in ['visitRecords', 'visitDiagnoses']
             && existsAfter(/databases/$(database)/documents/patients/$(recordId)/visits/$(visitId))));
-      allow delete: if isClinicStaff() && visitCollection in ['visitRecords', 'visitDiagnoses'];
+      allow delete: if isDoctor() && visitCollection in ['visitRecords', 'visitDiagnoses'];
     }
 
     match /surgeries/{surgeryId} {
-      allow read, create, update: if isDoctor();
-      allow delete: if isClinicStaff();
+      allow read, create, update, delete: if isDoctor();
     }
 
     match /medicalImages/{imageId} {
-      allow read, create, update: if isDoctor();
-      allow delete: if isClinicStaff();
+      allow read, create, update, delete: if isDoctor();
 
       match /chunks/{chunkId} {
-        allow read, create, update: if isDoctor();
-        allow delete: if isClinicStaff();
+        allow read, create, update, delete: if isDoctor();
       }
     }
 

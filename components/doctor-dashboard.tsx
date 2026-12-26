@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic"
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
-import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus } from "lucide-react"
+import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus, ChartColumn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { VisitHistory } from "@/components/doctor/visit-history"
 import { grantPatientReExam, recordPatientVisit, removePatientVisit, subscribePatientVisits, type PatientVisit } from "@/lib/visits"
@@ -38,6 +38,9 @@ import {
 import { useAuth } from "@/lib/auth-context"
 import { staffDisplayName } from "@/lib/staff-sign-in"
 import { LoginForm } from "@/components/login-form"
+import { ScreenPanel } from "@/components/screen-panel"
+import { VisitTypePicker } from "@/components/visit-type-picker"
+import { isReExamAvailable, ReExamUnavailable, type VisitKind } from "@/lib/re-examinations"
 
 const DiagnosisSearch = dynamic(() => import("@/components/doctor/diagnosis-search").then((module) => module.DiagnosisSearch))
 const MedicalTabs = dynamic(
@@ -45,6 +48,7 @@ const MedicalTabs = dynamic(
   { loading: () => <p role="status" className="text-sm text-muted-foreground">Opening medical record…</p> },
 )
 const DailyLogsDialog = dynamic(() => import("@/components/doctor/daily-logs-dialog").then((module) => module.DailyLogsDialog))
+const ClinicStatsDialog = dynamic(() => import("@/components/doctor/clinic-stats-dialog").then((module) => module.ClinicStatsDialog))
 const SurgeryCalendarDialog = dynamic(() => import("@/components/doctor/surgery-calendar-dialog").then((module) => module.SurgeryCalendarDialog))
 
 export function DoctorDashboard() {
@@ -68,6 +72,9 @@ export function DoctorDashboard() {
   const [diagnosisSearchOpen, setDiagnosisSearchOpen] = useState(false)
   const [diagnosisRequest, setDiagnosisRequest] = useState(0)
   const [creatingVisit, setCreatingVisit] = useState(false)
+  const [choosingVisit, setChoosingVisit] = useState(false)
+  const [chosenKind, setChosenKind] = useState<VisitKind | null>(null)
+  const [statsOpen, setStatsOpen] = useState(false)
   const [removingVisit, setRemovingVisit] = useState(false)
   const recordKey = selectedId && (selectedVisitId || legacyOpen)
     ? `${selectedId}/${selectedVisitId ?? "legacy"}`
@@ -159,13 +166,13 @@ export function DoctorDashboard() {
 
   useEffect(() => {
     function blockUpdate(event: Event) {
-      if (dirtyRef.current || isSavingRecord || uploadingField || creatingVisit || removingVisit || editDialogOpen || addDialogOpen || calendarDialogOpen) {
+      if (dirtyRef.current || isSavingRecord || uploadingField || creatingVisit || choosingVisit || removingVisit || editDialogOpen || addDialogOpen || calendarDialogOpen) {
         event.preventDefault()
       }
     }
     window.addEventListener("clinic-before-update", blockUpdate)
     return () => window.removeEventListener("clinic-before-update", blockUpdate)
-  }, [isSavingRecord, uploadingField, creatingVisit, removingVisit, editDialogOpen, addDialogOpen, calendarDialogOpen])
+  }, [isSavingRecord, uploadingField, creatingVisit, choosingVisit, removingVisit, editDialogOpen, addDialogOpen, calendarDialogOpen])
 
   // 2. Early returns AFTER all hooks have been executed
   if (authLoading) {
@@ -294,21 +301,21 @@ export function DoctorDashboard() {
     }
   }
 
-  async function handleNewVisit() {
+  async function handleNewVisit(requestedKind: VisitKind) {
     if (!selectedPatient || creatingVisit) return
-    if (!window.confirm(`Record a new visit today for ${selectedPatient.fullName}?`)) return
     const patientId = selectedPatient.id
     setCreatingVisit(true)
     setUploadError(null)
     try {
       const visitId = await recordPatientVisit({
-        id: crypto.randomUUID(), patientId, dateStr: localIsoDate(), createdAt: new Date().toISOString(),
+        id: crypto.randomUUID(), patientId, dateStr: localIsoDate(), createdAt: new Date().toISOString(), requestedKind,
       })
       directory.refresh()
+      setChoosingVisit(false)
       openPatient(patientId, visitId)
     } catch (err) {
       console.error("Failed to record a visit:", err)
-      setUploadError("Could not record this visit.")
+      setUploadError(err instanceof ReExamUnavailable ? err.message : "Could not record this visit.")
     } finally {
       setCreatingVisit(false)
     }
@@ -578,6 +585,9 @@ export function DoctorDashboard() {
             <FileText className="h-4 w-4 sm:mr-2" />
             <span className="hidden sm:inline">Logs</span>
           </Button>
+          <Button variant="outline" size="sm" onClick={() => setStatsOpen(true)} aria-label="Stats" className="bg-transparent px-2 sm:px-3">
+            <ChartColumn className="size-4" /> <span className="hidden sm:inline">Stats</span>
+          </Button>
 
           <Button
             variant="default"
@@ -756,7 +766,7 @@ export function DoctorDashboard() {
                       </Button>
                     )}
                     {!recordKey && (
-                      <Button type="button" size="sm" disabled={creatingVisit || updatingFreeExam} onClick={handleNewVisit}>
+                      <Button type="button" size="sm" disabled={creatingVisit || updatingFreeExam} onClick={() => { setChosenKind(null); setChoosingVisit(true); setUploadError(null) }}>
                         <Plus className="size-4" /> New visit
                       </Button>
                     )}
@@ -782,9 +792,11 @@ export function DoctorDashboard() {
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <h3 className="text-lg font-semibold">
                       {legacyOpen ? "Legacy notes" : formatDate(selectedVisit?.dateStr)}
-                      {selectedVisit?.kind === "free-reexam" && (
-                        <span className="ms-2 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Free re-examination</span>
-                      )}
+                      {selectedVisit && <span className={selectedVisit.kind === "free-reexam"
+                        ? "ms-2 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                        : "ms-2 rounded-full bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300"}>
+                        {selectedVisit.kind === "free-reexam" ? "Re-examination" : "New visit"}
+                      </span>}
                     </h3>
                     {selectedVisit && (
                       <Button type="button" variant="outline" size="sm" className="text-destructive"
@@ -867,6 +879,27 @@ export function DoctorDashboard() {
           }}
         />
       )}
+
+      {statsOpen && <ClinicStatsDialog patients={patients} onClose={() => setStatsOpen(false)} onOpenPatient={(id) => {
+        if (openPatient(id)) setStatsOpen(false)
+      }} />}
+
+      {choosingVisit && selectedPatient && (() => {
+        const eligible = isReExamAvailable(selectedPatient.reExamWindow ?? null, localIsoDate())
+        const choice = eligible ? chosenKind : "regular"
+        return <ScreenPanel labelledBy="doctor-visit-type" closeDisabled={creatingVisit} onClose={() => setChoosingVisit(false)}>
+          <div className="space-y-4 p-4">
+            <h2 id="doctor-visit-type" className="text-lg font-semibold">Record visit</h2>
+            <p dir="auto" className="text-sm">{selectedPatient.fullName}</p>
+            <VisitTypePicker value={choice} onChange={setChosenKind} eligible={eligible} disabled={creatingVisit} />
+            {uploadError && <p role="alert" className="text-sm text-destructive">{uploadError}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setChoosingVisit(false)} disabled={creatingVisit}>Cancel</Button>
+              <Button type="button" disabled={creatingVisit || !choice} onClick={() => choice && void handleNewVisit(choice)}>Record visit</Button>
+            </div>
+          </div>
+        </ScreenPanel>
+      })()}
 
       {calendarDialogOpen && (
         <SurgeryCalendarDialog open onClose={() => setCalendarDialogOpen(false)} patients={patients} />

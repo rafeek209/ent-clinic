@@ -53,6 +53,7 @@ export function usePatientDirectory(uid: string | undefined, keepOffline = false
       try {
         const result = await scanPatientDirectory({
           previous: snapshot,
+          nurse: keepOffline,
           full: full || !snapshot?.readTime,
           signal: controller.signal,
           onFirstBatch(patients) {
@@ -126,7 +127,12 @@ export function usePatientDirectory(uid: string | undefined, keepOffline = false
           const saved = await readNurseDirectory(uid)
           if (controller.signal.aborted) return
           if (saved) {
-            setSnapshot(saved)
+            const safe = saved.nurseProjection ? saved : {
+              patients: saved.patients.map((patient) => ({ ...patient, phones: [] })),
+            }
+            setSnapshot(safe)
+            if (!saved.nurseProjection) await saveNurseDirectory(uid, safe)
+            if (controller.signal.aborted) return
             setCached(Boolean(saved.scannedAt))
             setLoading(false)
           }

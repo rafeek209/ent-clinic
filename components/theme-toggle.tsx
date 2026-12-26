@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react"
 import { Sun, Moon } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useClinicLocale } from "@/components/clinic-locale"
 
 export function ThemeToggle() {
+  const { t } = useClinicLocale()
   const [theme, setTheme] = useState<"light" | "dark">("light")
 
   useEffect(() => {
@@ -39,18 +41,18 @@ export function ThemeToggle() {
       variant="outline"
       size="sm"
       onClick={toggleTheme}
-      aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+      aria-label={t(theme === "dark" ? "Light Mode" : "Dark Mode")}
       className="bg-card text-foreground border-border hover:bg-muted font-medium transition-colors"
     >
       {theme === "dark" ? (
         <>
           <Sun className="h-4 w-4 text-amber-400" />
-          <span className="hidden sm:inline">Light Mode</span>
+          <span className="hidden sm:inline">{t("Light Mode")}</span>
         </>
       ) : (
         <>
           <Moon className="h-4 w-4 text-slate-700 dark:text-slate-300" />
-          <span className="hidden sm:inline">Dark Mode</span>
+          <span className="hidden sm:inline">{t("Dark Mode")}</span>
         </>
       )}
     </Button>

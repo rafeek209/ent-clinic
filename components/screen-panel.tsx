@@ -1,6 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
+import { useClinicLocale } from "@/components/clinic-locale"
 
 type ScreenPanelProps = {
   labelledBy: string
@@ -19,6 +20,7 @@ export function ScreenPanel({
   zClass = "z-50",
   children,
 }: ScreenPanelProps) {
+  const { t } = useClinicLocale()
   return (
     <div
       className={`fixed inset-0 ${zClass} flex bg-background md:items-center md:justify-center md:bg-foreground/40 md:p-4`}
@@ -29,7 +31,7 @@ export function ScreenPanel({
       {onClose ? (
         <button
           type="button"
-          aria-label="Close"
+          aria-label={t("Close")}
           disabled={closeDisabled}
           onClick={onClose}
           className="absolute inset-0 hidden md:block"

@@ -2,7 +2,7 @@ import { projectedFields, runProjectedQuery } from "@/lib/firestore-projection"
 import { readPatientDirectoryEntry, type PatientDirectoryEntry } from "@/lib/patients"
 
 const DIRECTORY_FIELDS = [
-  "fullName", "phones", "phone", "lastVisitDate", "`last visit`", "lastVisit",
+  "fullName", "address", "lastVisitDate", "`last visit`", "lastVisit",
   "freeReExam", "reExamWindow", "directoryUpdatedAt",
 ]
 const DIRECTORY_BATCH_SIZE = 100
@@ -11,6 +11,7 @@ export type DirectorySnapshot = {
   patients: PatientDirectoryEntry[]
   readTime?: string
   scannedAt?: number
+  nurseProjection?: boolean
 }
 
 export async function scanPatientDirectory({
@@ -18,11 +19,13 @@ export async function scanPatientDirectory({
   full,
   signal,
   onFirstBatch,
+  nurse = false,
 }: {
   previous: DirectorySnapshot | null
   full: boolean
   signal: AbortSignal
   onFirstBatch: (patients: PatientDirectoryEntry[]) => void
+  nurse?: boolean
 }): Promise<DirectorySnapshot> {
   const since = full ? undefined : previous?.readTime
   const orderBy = since
@@ -41,7 +44,7 @@ export async function scanPatientDirectory({
   let startAt: { values: object[]; before: false } | undefined
   do {
     const rows = await runProjectedQuery({
-      select: { fields: DIRECTORY_FIELDS.map((fieldPath) => ({ fieldPath })) },
+      select: { fields: (nurse ? DIRECTORY_FIELDS : [...DIRECTORY_FIELDS, "phones", "phone"]).map((fieldPath) => ({ fieldPath })) },
       from: [{ collectionId: "patients" }],
       orderBy,
       where,
@@ -72,5 +75,6 @@ export async function scanPatientDirectory({
     patients: [...patients.values()],
     readTime: snapshotTime ?? previous?.readTime,
     scannedAt: full ? Date.now() : previous?.scannedAt,
+    nurseProjection: nurse,
   }
 }

@@ -20,6 +20,7 @@ export type PatientDirectoryEntry = {
   id: string
   fullName: string
   phones: string[]
+  address?: string
   lastVisit?: string
   freeReExam?: boolean
   reExamWindow?: ReExamWindow | null
@@ -46,14 +47,14 @@ const PATIENTS_COLLECTION = "patients"
 /**
  * Formats a "YYYY-MM-DD" string or date into a readable format like "Aug 17, 2026".
  */
-export function formatDate(dateStr?: string): string {
+export function formatDate(dateStr?: string, locale = "en-US"): string {
   if (!dateStr) return "N/A"
 
   const parts = dateStr.split("-").map(Number)
   if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
     const [year, month, day] = parts
     const d = new Date(year, month - 1, day)
-    return d.toLocaleDateString("en-US", {
+    return d.toLocaleDateString(locale, {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -72,6 +73,7 @@ export function readPatientDirectoryEntry(id: string, data: Record<string, unkno
     id,
     fullName: typeof data.fullName === "string" ? data.fullName : "",
     phones: phones.length ? phones : ["N/A"],
+    address: typeof data.address === "string" ? data.address : undefined,
     lastVisit: storedLastVisit(data),
     freeReExam: isReExamAvailable(reExamWindow, localIsoDate()),
     reExamWindow,

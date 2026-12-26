@@ -27,6 +27,7 @@ class NurseSession extends ChangeNotifier {
   User? account;
   DirectorySnapshot? directory;
   List<VisitJob> pending = [];
+  List<VisitJob> reexamConflicts = [];
   bool loading = true;
   bool approved = false;
   bool online = false;
@@ -56,6 +57,7 @@ class NurseSession extends ChangeNotifier {
     account = user;
     directory = null;
     pending = [];
+    reexamConflicts = [];
     approved = online = syncing = syncFailed = false;
     accessError = null;
     loading = user != null;
@@ -114,6 +116,7 @@ class NurseSession extends ChangeNotifier {
 
       final queue = await store.jobs(uid);
       var failed = false;
+      final conflicts = <VisitJob>[];
       for (final job in queue) {
         if (!current()) return;
         try {
@@ -122,12 +125,17 @@ class NurseSession extends ChangeNotifier {
           final visit = await api.syncJob(uid, job, photos);
           if (!current()) return;
           await store.completeJob(uid, job, visit, photos);
-        } catch (_) {
-          failed = true;
+        } catch (error) {
+          if (error == NurseFailure.reExamUnavailable) {
+            conflicts.add(job);
+          } else {
+            failed = true;
+          }
         }
       }
       if (!current()) return;
       pending = await store.jobs(uid);
+      reexamConflicts = conflicts;
       syncFailed = failed && pending.isNotEmpty;
       notifyListeners();
 
@@ -184,6 +192,19 @@ class NurseSession extends ChangeNotifier {
     }
   }
 
+  Future<void> chooseNewVisit(VisitJob job) async {
+    final uid = account?.uid;
+    if (uid == null || !approved) return;
+    await store.classifyAsNewVisit(uid, job.id);
+    if (account?.uid != uid) return;
+    reexamConflicts = reexamConflicts
+        .where((item) => item.id != job.id)
+        .toList();
+    pending = await store.jobs(uid);
+    notifyListeners();
+    unawaited(sync());
+  }
+
   List<PatientEntry> get patients {
     final rows = {
       for (final patient in directory?.patients ?? <PatientEntry>[])
@@ -195,7 +216,7 @@ class NurseSession extends ChangeNotifier {
           (job.newPatient == null
               ? null
               : PatientEntry.read(job.patientId, job.newPatient!));
-      if (patient != null) rows[job.patientId] = patient.withPending(job.date);
+      if (patient != null) rows[job.patientId] = patient.withPending(job);
     }
     return rows.values.toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -207,6 +228,7 @@ class NurseSession extends ChangeNotifier {
     String? existingVisit,
     bool resolveVisitByDate = false,
     List<QueuedPhoto> photos = const [],
+    String requestedKind = 'regular',
     required String date,
   }) async {
     final uid = account?.uid;
@@ -236,6 +258,7 @@ class NurseSession extends ChangeNotifier {
       newPatient: newPatient,
       existingVisit: existingVisit,
       resolveVisitByDate: resolveVisitByDate,
+      requestedKind: existingVisit == null ? requestedKind : null,
     );
     await store.queue(uid, job, photos);
     if (account?.uid != uid) return;
@@ -253,7 +276,7 @@ class NurseSession extends ChangeNotifier {
             job.existingVisit == null &&
             !savedDays.contains(job.date),
       ))
-        job.id: VisitEntry(job.id, job.date, job.createdAt, null),
+        job.id: VisitEntry(job.id, job.date, job.createdAt, job.requestedKind),
       for (final visit in saved) visit.id: visit,
     };
     return entries.values.toList()..sort((a, b) {

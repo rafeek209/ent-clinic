@@ -38,7 +38,14 @@ class _PatientFormPageState extends State<PatientFormPage> {
     final profile = widget.profile;
     name = TextEditingController(text: profile?['fullName'] as String?);
     age = TextEditingController(text: profile?['age']?.toString());
-    final phones = widget.patient?.phones ?? [];
+    final rawPhones = profile?['phones'];
+    final legacyPhone = profile?['phone'];
+    final phones = rawPhones is List
+        ? rawPhones
+              .whereType<String>()
+              .where((phone) => phone != 'N/A')
+              .toList()
+        : [if (legacyPhone is String && legacyPhone != 'N/A') legacyPhone];
     phone = TextEditingController(text: phones.join(', '));
     address = TextEditingController(text: profile?['address'] as String?);
     job = TextEditingController(text: profile?['job'] as String?);
@@ -197,6 +204,7 @@ class VisitPage extends StatefulWidget {
 }
 
 class _VisitPageState extends State<VisitPage> {
+  String? requestedKind;
   final picker = ImagePicker();
   final photos = <QueuedPhoto>[];
   List<VisitEntry> history = [];
@@ -347,7 +355,11 @@ class _VisitPageState extends State<VisitPage> {
     }
   }
 
-  Future<void> _save(VisitEntry? existing, {required bool provisional}) async {
+  Future<void> _save(
+    VisitEntry? existing, {
+    required bool provisional,
+    required String kind,
+  }) async {
     if (saving || picking) return;
     setState(() {
       saving = true;
@@ -359,6 +371,7 @@ class _VisitPageState extends State<VisitPage> {
         newPatient: widget.newPatient,
         existingVisit: existing?.id,
         resolveVisitByDate: provisional,
+        requestedKind: kind,
         photos: photos,
         date: existing?.date ?? dayString(visitDate),
       );
@@ -438,6 +451,8 @@ class _VisitPageState extends State<VisitPage> {
           );
       final knownOffline =
           !existing && !_serverHistory && patient?.lastVisit == today;
+      final eligible = patient?.reExam?.available(today) ?? false;
+      final kind = eligible ? requestedKind : 'regular';
       final busy = saving || picking;
       return PopScope(
         canPop: !saving,
@@ -501,14 +516,45 @@ class _VisitPageState extends State<VisitPage> {
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(strings.visitKnownOffline),
                   ),
-                if (patient?.freeReExam == true && !existing && !knownOffline)
+                if (!existing && !knownOffline)
                   Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      strings.freeUntil(
-                        context.visitDateLabel(patient!.reExam!.expiresOn),
-                      ),
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(strings.visitType),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            ChoiceChip(
+                              label: Text(strings.regularVisit),
+                              selected: kind == 'regular',
+                              onSelected: busy || !eligible
+                                  ? null
+                                  : (_) => setState(
+                                      () => requestedKind = 'regular',
+                                    ),
+                            ),
+                            if (eligible)
+                              ChoiceChip(
+                                label: Text(strings.reexamVisit),
+                                selected: kind == 'free-reexam',
+                                onSelected: busy
+                                    ? null
+                                    : (_) => setState(
+                                        () => requestedKind = 'free-reexam',
+                                      ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
+                  ),
+                if (selected != null)
+                  Text(
+                    selected.kind == 'free-reexam'
+                        ? strings.reexamVisit
+                        : strings.regularVisit,
                   ),
                 if (loadingHistory || openingProfile)
                   const LinearProgressIndicator(),
@@ -635,9 +681,16 @@ class _VisitPageState extends State<VisitPage> {
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed:
-                      busy || ((existing || knownOffline) && photos.isEmpty)
+                      busy ||
+                          ((existing || knownOffline)
+                              ? photos.isEmpty
+                              : kind == null)
                       ? null
-                      : () => _save(selected, provisional: provisional),
+                      : () => _save(
+                          selected,
+                          provisional: provisional,
+                          kind: kind ?? 'regular',
+                        ),
                   child: Text(
                     saving
                         ? strings.saving

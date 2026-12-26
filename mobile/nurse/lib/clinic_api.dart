@@ -15,8 +15,7 @@ class ClinicApi {
   static const server = GetOptions(source: Source.server);
   static const _fieldNames = [
     'fullName',
-    'phones',
-    'phone',
+    'address',
     'lastVisitDate',
     '`last visit`',
     'lastVisit',
@@ -279,7 +278,12 @@ class ClinicApi {
     final patient = patients.doc(job.patientId);
     final visits = _visits(job.patientId);
     final visit = visits.doc(job.id);
-    final event = PolicyEvent(job.id, job.date, job.createdAt);
+    final event = PolicyEvent(
+      job.id,
+      job.date,
+      job.createdAt,
+      requestedKind: job.requestedKind,
+    );
 
     for (var attempt = 0; attempt < 5; attempt++) {
       final before = await patient.get(server).timeout(_timeout);
@@ -316,8 +320,10 @@ class ClinicApi {
                 .docs
           : <QueryDocumentSnapshot<Json>>[];
 
+      var unavailable = false;
       final committed = await db
           .runTransaction<VisitEntry?>((tx) async {
+            unavailable = false;
             final existing = await tx.get(visit);
             if (existing.exists) {
               return VisitEntry.read(existing.id, existing.data()!);
@@ -356,6 +362,10 @@ class ClinicApi {
                   ])
                 : null;
             final kind = replay?.kinds[job.id] ?? delta.kind;
+            if (job.requestedKind == 'free-reexam' && kind != 'free-reexam') {
+              unavailable = true;
+              return null;
+            }
             final date = DateTime.parse(job.date);
             final lastVisit = clinicDate(values);
 
@@ -369,6 +379,7 @@ class ClinicApi {
               'date': Timestamp.fromDate(date),
               'createdAt': job.createdAt,
               'kind': kind,
+              if (job.requestedKind != null) 'requestedKind': job.requestedKind,
             });
             if (replay != null) {
               for (final old in earlierVisits) {
@@ -394,6 +405,7 @@ class ClinicApi {
           })
           .timeout(_timeout);
       if (committed != null) return committed;
+      if (unavailable) throw NurseFailure.reExamUnavailable;
     }
     throw StateError(
       'Another check-in was recorded at the same time. Try syncing again.',

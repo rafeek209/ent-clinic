@@ -24,6 +24,7 @@ extension ClinicContext on BuildContext {
     NurseFailure.signInAgain => text.signInAgain,
     NurseFailure.verifyOnline => text.verifyOnline,
     NurseFailure.offlineStorage => text.offlineStorage,
+    NurseFailure.reExamUnavailable => text.reexamUnavailable,
   };
 }
 

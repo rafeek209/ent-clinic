@@ -6,11 +6,22 @@ export type ReExamWindow = {
 
 export type VisitKind = "regular" | "free-reexam"
 
+export class ReExamUnavailable extends Error {
+  constructor() {
+    super("The re-examination is no longer available. Choose a new visit.")
+  }
+}
+
 export type ReExamEvent = {
   id: string
   dateStr: string
   createdAt: string
   type: "visit" | "grant"
+  requestedKind?: VisitKind
+}
+
+export function readVisitKind(value: unknown): VisitKind | undefined {
+  return value === "regular" || value === "free-reexam" ? value : undefined
 }
 
 export function openReExamWindow(dateStr: string): ReExamWindow {
@@ -34,7 +45,7 @@ export function applyReExamEvent(
   if (event.type === "grant" || !window || event.dateStr > window.expiresOn) {
     return { window: openReExamWindow(event.dateStr), kind: "regular" }
   }
-  if (isReExamAvailable(window, event.dateStr)) {
+  if (event.requestedKind !== "regular" && isReExamAvailable(window, event.dateStr)) {
     return { window: { ...window, used: true }, kind: "free-reexam" }
   }
   return { window, kind: "regular" }

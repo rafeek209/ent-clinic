@@ -1,6 +1,7 @@
 import type { DirectorySnapshot } from "@/lib/patient-directory"
 import type { Patient, PatientDirectoryEntry } from "@/lib/patients"
 import type { PatientVisit } from "@/lib/visits"
+import type { VisitKind } from "@/lib/re-examinations"
 
 export type PendingNurseVisit = {
   id: string
@@ -10,6 +11,7 @@ export type PendingNurseVisit = {
   dateStr: string
   createdAt: string
   attachToVisitId?: string
+  requestedKind?: VisitKind
   newPatient?: Omit<Patient, "id">
   photos: { id: string; blob: Blob }[]
 }
@@ -114,6 +116,10 @@ export async function clearNurseDirectory(uid: string) {
 
 export function savePendingNurseVisit(visit: PendingNurseVisit) {
   return useStore("visits", "readwrite", (store) => store.add(visit))
+}
+
+export function replacePendingNurseVisit(visit: PendingNurseVisit) {
+  return useStore("visits", "readwrite", (store) => store.put(visit))
 }
 
 export async function readPendingNurseVisits(uid: string): Promise<PendingNurseVisit[]> {

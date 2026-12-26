@@ -36,7 +36,7 @@ export function VisitHistory({
           {visits.map((visit) => {
             const note = notesById.get(visit.id)
             return (
-              <li key={visit.id} className="flex items-start gap-2 rounded-lg border border-border bg-card">
+              <li key={visit.id} className={`flex items-start gap-2 rounded-lg border border-border border-s-4 bg-card ${visit.kind === "free-reexam" ? "border-s-emerald-500" : "border-s-sky-500"}`}>
                 <button
                   type="button"
                   onClick={() => onSelect(visit.id)}
@@ -45,9 +45,9 @@ export function VisitHistory({
                   <span className="min-w-0">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold">{formatDate(visit.dateStr)}</span>
-                      {visit.kind === "free-reexam" && (
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">Free re-examination</span>
-                      )}
+                      <span className={visit.kind === "free-reexam" ? "rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300" : "rounded-full bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700 dark:text-sky-300"}>
+                        {visit.kind === "free-reexam" ? "Re-examination" : "New visit"}
+                      </span>
                     </span>
                     {note?.visitReason && <span className="mt-1 block break-words text-sm" dir="auto">{note.visitReason}</span>}
                     <span className="mt-1 line-clamp-2 break-words whitespace-pre-line text-sm text-muted-foreground" dir="auto">

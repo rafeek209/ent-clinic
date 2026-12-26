@@ -20,6 +20,8 @@ import {
   applyReExamEvent,
   compareReExamEvents,
   openReExamWindow,
+  readVisitKind,
+  ReExamUnavailable,
   type ReExamEvent,
   type ReExamWindow,
   type VisitKind,
@@ -32,6 +34,7 @@ export type PatientVisit = {
   dateStr: string
   createdAt: string
   kind?: VisitKind
+  requestedKind?: VisitKind
 }
 
 export function patientVisits(patientId: string) {
@@ -46,7 +49,8 @@ function parseVisit(snapshot: QueryDocumentSnapshot): PatientVisit {
     patientName: data.patientName || "Unknown patient",
     dateStr: data.dateStr || "",
     createdAt: data.createdAt || "",
-    kind: data.kind === "regular" || data.kind === "free-reexam" ? data.kind : undefined,
+    kind: readVisitKind(data.kind),
+    requestedKind: readVisitKind(data.requestedKind),
   }
 }
 
@@ -76,6 +80,7 @@ type RecordEncounter = {
   dateStr: string
   createdAt: string
   newPatient?: DocumentData
+  requestedKind?: VisitKind
 }
 
 export async function recordPatientVisit(encounter: RecordEncounter): Promise<string> {
@@ -92,12 +97,12 @@ export async function grantPatientReExam(patientId: string, dateStr: string): Pr
 }
 
 async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["type"]): Promise<string> {
-  const { patientId, id, dateStr, createdAt, newPatient } = encounter
+  const { patientId, id, dateStr, createdAt, newPatient, requestedKind } = encounter
   const patientRef = doc(db, "patients", patientId)
   const visits = patientVisits(patientId)
   const grants = collection(patientRef, "reExamGrants")
   const eventRef = doc(type === "visit" ? visits : grants, id)
-  const event = { id, dateStr, createdAt, type }
+  const event = { id, dateStr, createdAt, type, ...(requestedKind && { requestedKind }) }
   const [year, month, day] = dateStr.split("-").map(Number)
 
   // The latest event normally needs one transaction. Rebuild classifications only
@@ -138,6 +143,7 @@ async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["
         const pastVisits = earlierVisits.map(parseVisit).filter((visit) => visit.kind)
         const past = pastVisits.map((visit) => ({
           id: visit.id, dateStr: visit.dateStr, createdAt: visit.createdAt, type: "visit" as const,
+          ...(visit.requestedKind && { requestedKind: visit.requestedKind }),
         }))
         const history = [
           ...past,
@@ -164,6 +170,7 @@ async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["
       }
 
       if (type === "visit") {
+        if (requestedKind === "free-reexam" && kind !== "free-reexam") throw new ReExamUnavailable()
         transaction.set(eventRef, {
           patientId,
           patientName: data.fullName ?? newPatient?.fullName ?? "",
@@ -171,6 +178,7 @@ async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["
           date: Timestamp.fromDate(new Date(year, month - 1, day)),
           createdAt,
           kind,
+          ...(requestedKind && { requestedKind }),
         })
       } else {
         transaction.set(eventRef, { dateStr, createdAt })
@@ -220,6 +228,12 @@ export async function fetchVisitsForDate(dateStr: string): Promise<PatientVisit[
   return snapshot.docs.map(parseVisit).filter((visit) => !hiddenIds.has(visitKey(visit)))
 }
 
+export async function fetchVisitsInRange(start: string, end: string): Promise<PatientVisit[]> {
+  const snapshot = await getDocsFromServer(query(collectionGroup(db, "visits"),
+    where("dateStr", ">=", start), where("dateStr", "<=", end)))
+  return snapshot.docs.map(parseVisit)
+}
+
 export function visitKey(visit: Pick<PatientVisit, "id" | "patientId">): string {
   return `${visit.patientId}/${visit.id}`
 }
@@ -266,6 +280,7 @@ export async function removePatientVisit(visit: PatientVisit): Promise<void> {
       const events: ReExamEvent[] = [
         ...remaining.filter((item) => item.kind).map((item) => ({
           id: item.id, dateStr: item.dateStr, createdAt: item.createdAt, type: "visit" as const,
+          ...(item.requestedKind && { requestedKind: item.requestedKind }),
         })),
         ...grants.docs.map((item) => ({
           id: item.id, dateStr: item.data().dateStr, createdAt: item.data().createdAt, type: "grant" as const,

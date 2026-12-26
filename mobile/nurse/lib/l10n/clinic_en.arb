@@ -33,8 +33,8 @@
   "downloadFailed": "Could not download the update.",
   "syncNow": "Sync now",
   "newPatient": "New patient",
-  "searchPatients": "Search by name or phone",
-  "freeReexam": "Free re-examination",
+  "searchPatients": "Search by name or location",
+  "freeReexam": "Re-examination",
   "patientCount": "Patients: {count}",
   "@patientCount": {
     "placeholders": {
@@ -143,5 +143,12 @@
   "deletePhoto": "Delete photo",
   "deletePhotoQuestion": "Delete this prescription photo from the visit?",
   "photoDeleteOffline": "Connect to the internet to delete the photo.",
-  "photoDeleteFailed": "Could not delete the prescription photo."
+  "photoDeleteFailed": "Could not delete the prescription photo.",
+  "availableReexams": "Available re-examinations",
+  "visitType": "Visit type",
+  "regularVisit": "New visit",
+  "reexamVisit": "Re-examination",
+  "reexamUnavailable": "The re-examination is no longer available.",
+  "recordAsNewVisit": "Record as new visit",
+  "refinePatientSearch": "Type more to narrow your search."
 }

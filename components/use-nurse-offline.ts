@@ -8,17 +8,20 @@ import { patientProfile, type Patient, type PatientDirectoryEntry } from "@/lib/
 import {
   readPendingNurseVisits,
   removePendingNurseVisit,
+  replacePendingNurseVisit,
   savePendingNurseVisit,
   type PendingNurseVisit,
 } from "@/lib/nurse-offline"
 import { recordPatientVisit } from "@/lib/visits"
 import { saveVisitPrescriptionPhotos } from "@/lib/visit-prescriptions"
+import { ReExamUnavailable, type VisitKind } from "@/lib/re-examinations"
 
 export function useNurseOffline(uid: string | undefined, onDirectoryChange: () => void) {
   const [pending, setPending] = useState<PendingNurseVisit[]>([])
   const [online, setOnline] = useState(true)
   const [storageError, setStorageError] = useState(false)
   const [syncError, setSyncError] = useState(false)
+  const [reexamConflicts, setReexamConflicts] = useState<PendingNurseVisit[]>([])
   const runSync = useRef<() => void>(() => {})
 
   useEffect(() => {
@@ -42,6 +45,7 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
         if (!navigator.onLine || !queued.length) return
 
         let failed = false
+        const conflicts: PendingNurseVisit[] = []
         let directoryChanged = false
         for (const visit of queued) {
           if (!active || !navigator.onLine || auth.currentUser?.uid !== uid) break
@@ -57,6 +61,10 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
             await saveVisitPrescriptionPhotos(visit.patientId, visitId, uid!, photos)
             await removePendingNurseVisit(visit.id)
           } catch (error) {
+            if (error instanceof ReExamUnavailable) {
+              conflicts.push(visit)
+              continue
+            }
             console.error("Could not sync a nurse visit:", error)
             failed = true
           }
@@ -65,6 +73,7 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
         const remaining = await readPendingNurseVisits(uid!)
         if (active) {
           setPending(remaining)
+          setReexamConflicts(conflicts)
           setSyncError(failed && remaining.length > 0)
         }
       } catch (error) {
@@ -100,7 +109,7 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
     }
   }, [uid, onDirectoryChange])
 
-  async function queueVisit(patient: PatientDirectoryEntry | Omit<Patient, "id">, files: File[], attachToVisitId?: string) {
+  async function queueVisit(patient: PatientDirectoryEntry | Omit<Patient, "id">, files: File[], attachToVisitId?: string, requestedKind: VisitKind = "regular") {
     if (!uid) throw new Error("Sign in to save a visit.")
     if (attachToVisitId && !files.length) throw new Error("Choose at least one prescription photo.")
     const creating = !("id" in patient)
@@ -116,6 +125,7 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
       createdAt: now.toISOString(),
       newPatient: creating ? patient : undefined,
       attachToVisitId: pendingTarget ? undefined : attachToVisitId,
+      requestedKind: pendingTarget ? pendingTarget.requestedKind : requestedKind,
       photos: await Promise.all(files.map(async (file) => ({
         id: crypto.randomUUID(),
         blob: await preparePrescriptionPhoto(file),
@@ -126,5 +136,14 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
     runSync.current()
   }
 
-  return { pending, online, storageError, syncError, queueVisit, sync: () => runSync.current() }
+  async function chooseNewVisit(conflict: PendingNurseVisit) {
+    if (!uid || conflict.uid !== uid) return
+    const queued = (await readPendingNurseVisits(uid)).find((item) => item.id === conflict.id)
+    if (!queued) return
+    await replacePendingNurseVisit({ ...queued, requestedKind: "regular" })
+    setReexamConflicts((previous) => previous.filter((item) => item.id !== conflict.id))
+    runSync.current()
+  }
+
+  return { pending, online, storageError, syncError, queueVisit, reexamConflicts, chooseNewVisit, sync: () => runSync.current() }
 }
