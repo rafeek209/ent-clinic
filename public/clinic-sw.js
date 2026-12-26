@@ -1,4 +1,6 @@
 const CACHE = "clinic-offline-shell-v1"
+const SHELLS = ["/", "/nurse"]
+const IMAGES = ["/icon.png", "/icon-192.png", "/apple-icon.png", "/favicon.ico", "/logo.png"]
 
 self.addEventListener("install", () => self.skipWaiting())
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()))
@@ -7,9 +9,9 @@ function isAsset(url) {
   return url.origin === self.location.origin && url.pathname.startsWith("/_next/static/")
 }
 
-async function prepareShell(extraAssets) {
+async function prepareShell(path, extraAssets) {
   const cache = await caches.open(CACHE)
-  const page = await fetch("/", { cache: "reload" })
+  const page = await fetch(path, { cache: "reload" })
   if (!page.ok || page.redirected) throw new Error("Could not download the clinic app.")
   const html = await page.clone().text()
   const linked = Array.from(html.matchAll(/(?:href|src)="([^"]+\/static\/[^"]+)"/g), (match) => match[1])
@@ -21,20 +23,21 @@ async function prepareShell(extraAssets) {
     if (!response.ok) throw new Error("Could not download the clinic app assets.")
     await cache.put(asset, response)
   }))
-  for (const path of ["/manifest.webmanifest", "/icon.png", "/icon-192.png", "/apple-icon.png", "/logo.png"]) {
-    const response = await fetch(path).catch(() => null)
-    if (response?.ok) await cache.put(path, response)
+  for (const asset of ["/manifest.webmanifest", ...IMAGES.map((image) => image + "?v=2")]) {
+    const response = await fetch(asset).catch(() => null)
+    if (response?.ok) await cache.put(asset, response)
   }
   // Publish the shell only after its scripts and styles are available.
-  await cache.put("/", page)
+  await cache.put(path, page)
 }
 
 self.addEventListener("message", (event) => {
   if (event.data?.type !== "prepare-nurse-shell") return
   const port = event.ports[0]
-  event.waitUntil(prepareShell(event.data.assets ?? []).then(
+  const path = SHELLS.includes(event.data.path) ? event.data.path : "/"
+  event.waitUntil(prepareShell(path, event.data.assets ?? []).then(
     () => port?.postMessage(true),
-    async () => port?.postMessage(Boolean(await caches.match("/", { cacheName: CACHE }))),
+    async () => port?.postMessage(Boolean(await caches.match(path, { cacheName: CACHE }))),
   ))
 })
 
@@ -44,14 +47,14 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
 
-  if (request.mode === "navigate" && url.pathname === "/" && !url.search) {
+  if (request.mode === "navigate" && SHELLS.includes(url.pathname) && !url.search) {
     event.respondWith(fetch(request).catch(async () =>
-      (await caches.match("/", { cacheName: CACHE })) ?? Response.error()
+      (await caches.match(url.pathname, { cacheName: CACHE })) ?? Response.error()
     ))
     return
   }
 
-  if (isAsset(url) || ["/manifest.webmanifest", "/icon.png", "/icon-192.png", "/apple-icon.png", "/logo.png"].includes(url.pathname)) {
+  if (isAsset(url) || url.pathname === "/manifest.webmanifest" || IMAGES.includes(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE)
       const saved = await cache.match(request)

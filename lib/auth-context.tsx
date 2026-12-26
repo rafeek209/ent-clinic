@@ -84,7 +84,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             resolvedByServer = true
             setRole(null)
             console.error("Error listening to user role in Firestore:", error)
-            setRoleError("Could not load this account role from the clinic database.")
+            setRoleError(error.code === "permission-denied"
+              ? "Sign out and sign in again with your clinic username."
+              : "Could not load this account role from the clinic database.")
             setLoading(false)
           }
         )

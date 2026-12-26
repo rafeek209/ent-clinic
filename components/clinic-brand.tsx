@@ -18,10 +18,10 @@ export function ClinicBrand({ subtitle, size = "header" }: ClinicBrandProps) {
   return (
     <div className="flex min-w-0 items-center gap-3">
       <Image
-        src="/logo.png"
-        alt="ENT Clinic"
-        width={1268}
-        height={965}
+        src="/logo.png?v=2"
+        alt="Dr. Fady Adly ENT Clinic"
+        width={1280}
+        height={1221}
         preload={size !== "empty"}
         className={`${SIZE_CLASS[size]} w-auto shrink-0 object-contain dark:rounded-lg dark:bg-white/90 dark:p-1`}
       />

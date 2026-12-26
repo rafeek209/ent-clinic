@@ -2,14 +2,15 @@
 
 import { useState } from "react"
 import { signInWithEmailAndPassword } from "firebase/auth"
-import { Lock, Mail, AlertCircle, Loader2 } from "lucide-react"
+import { Lock, UserRound, AlertCircle, Loader2 } from "lucide-react"
 import { auth } from "@/lib/firebase"
+import { staffSignInEmail } from "@/lib/staff-sign-in"
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { ClinicBrand } from "@/components/clinic-brand"
 
 export function LoginForm() {
-  const [email, setEmail] = useState("")
+  const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -18,8 +19,9 @@ export function LoginForm() {
     e.preventDefault()
     setError(null)
 
+    const email = staffSignInEmail(username)
     if (!email || !password) {
-      setError("Please fill in all fields.")
+      setError("Enter your clinic username and password.")
       return
     }
 
@@ -35,10 +37,10 @@ export function LoginForm() {
         case "auth/user-not-found":
         case "auth/wrong-password":
         case "auth/invalid-credential":
-          setError("Invalid email or password.")
+          setError("Invalid username or password.")
           break
         case "auth/invalid-email":
-          setError("Please provide a valid email address.")
+          setError("Enter a valid clinic username.")
           break
         default:
           setError(firebaseError.message || "Authentication failed. Please try again.")
@@ -71,18 +73,21 @@ export function LoginForm() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label htmlFor="email" className="block text-sm font-medium text-foreground">
-                Email address
+              <label htmlFor="username" className="block text-sm font-medium text-foreground">
+                Username
               </label>
               <div className="relative mt-1.5">
-                <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <UserRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
-                  id="email"
-                  type="email"
+                  id="username"
+                  type="text"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  maxLength={32}
                   required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="doctor@clinic.com"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
                   className="w-full rounded-lg border border-input bg-background py-2.5 pl-10 pr-3 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30"
                 />
               </div>
@@ -97,6 +102,7 @@ export function LoginForm() {
                 <input
                   id="password"
                   type="password"
+                  autoComplete="current-password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

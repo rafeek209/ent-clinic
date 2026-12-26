@@ -37,6 +37,7 @@ import {
   type PatientStatusFilter,
 } from "@/lib/search"
 import { useAuth } from "@/lib/auth-context"
+import { staffDisplayName } from "@/lib/staff-sign-in"
 import { LoginForm } from "@/components/login-form"
 
 export function DoctorDashboard() {
@@ -191,7 +192,7 @@ export function DoctorDashboard() {
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-foreground">Access Denied</h1>
         <p className="max-w-md text-sm text-muted-foreground">
-          Doctor View is restricted to accounts with the <span className="font-semibold text-foreground">Doctor</span> role. Your current account (<span className="font-medium text-foreground">{user.email}</span>) is assigned the <span className="font-semibold text-foreground">{role || "nurse"}</span> role.
+          Doctor View is restricted to accounts with the <span className="font-semibold text-foreground">Doctor</span> role. Your current account (<span className="font-medium text-foreground">{staffDisplayName(user.email)}</span>) is assigned the <span className="font-semibold text-foreground">{role || "nurse"}</span> role.
         </p>
         <div className="mt-2 flex items-center gap-3">
           <Button variant="outline" onClick={() => logout()}>
@@ -517,7 +518,7 @@ export function DoctorDashboard() {
         <div className="flex min-w-0 items-center gap-3 sm:gap-4">
           <ClinicBrand
             subtitle={
-              <p className="hidden truncate text-xs text-muted-foreground sm:block">Doctor View • {user.email}</p>
+              <p className="hidden truncate text-xs text-muted-foreground sm:block">Doctor View • {staffDisplayName(user.email)}</p>
             }
           />
           <div className="hidden border-l border-border pl-3 sm:block">

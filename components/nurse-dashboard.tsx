@@ -22,6 +22,7 @@ import {
   type PatientStatusFilter,
 } from "@/lib/search"
 import { useAuth } from "@/lib/auth-context"
+import { staffDisplayName } from "@/lib/staff-sign-in"
 import { LoginForm } from "@/components/login-form"
 
 type InstallPrompt = Event & {
@@ -55,7 +56,7 @@ export function NurseDashboard() {
         }
         const assets = performance.getEntriesByType("resource").map((entry) => entry.name)
           .filter((name) => name.startsWith(`${location.origin}/_next/static/`))
-        registration.active?.postMessage({ type: "prepare-nurse-shell", assets }, [channel.port2])
+        registration.active?.postMessage({ type: "prepare-nurse-shell", path: location.pathname, assets }, [channel.port2])
       } catch (error) {
         console.error("Could not set up the installable clinic app:", error)
       }
@@ -163,7 +164,7 @@ export function NurseDashboard() {
                   <p className="truncate font-medium capitalize text-foreground">
                     {role ? `${role} View` : "Nurse View"}
                   </p>
-                  <p className="hidden truncate sm:block">{user.email}</p>
+                  <p className="hidden truncate sm:block">{staffDisplayName(user.email)}</p>
                 </div>
               }
             />

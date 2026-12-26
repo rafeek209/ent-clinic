@@ -17,3 +17,6 @@ node_modules
 tsconfig.tsbuildinfo
 .clinic-upload-test.png
 public/clinic-upload-test.png
+
+# Android signing material
+.android-signing/

@@ -11,12 +11,16 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    function usesCurrentSignIn(profile) {
+      return !('signInEmail' in profile) || request.auth.token.email == profile.signInEmail;
+    }
+
     function isDoctor() {
-      return isAuthenticated() && getUserData().role == 'doctor';
+      return isAuthenticated() && getUserData().role == 'doctor' && usesCurrentSignIn(getUserData());
     }
 
     function isNurse() {
-      return isAuthenticated() && getUserData().role == 'nurse';
+      return isAuthenticated() && getUserData().role == 'nurse' && usesCurrentSignIn(getUserData());
     }
 
     function isClinicStaff() {
@@ -35,7 +39,8 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isAuthenticated() && request.auth.uid == userId;
+      allow get: if isAuthenticated() && request.auth.uid == userId
+        && (resource == null || usesCurrentSignIn(resource.data));
     }
 
     match /patients/{patientId} {

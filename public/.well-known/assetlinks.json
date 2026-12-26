@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.fadyadly.entclinic.nurse",
+      "sha256_cert_fingerprints": [
+        "46:05:E4:C1:07:3F:41:58:9F:39:88:A9:D8:6B:48:28:17:3B:DC:04:D4:1B:05:E0:BB:82:06:85:2F:21:60:EE"
+      ]
+    }
+  }
+]
