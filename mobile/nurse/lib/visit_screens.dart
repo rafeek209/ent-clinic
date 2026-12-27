@@ -28,7 +28,7 @@ class PatientFormPage extends StatefulWidget {
 
 class _PatientFormPageState extends State<PatientFormPage> {
   final _form = GlobalKey<FormState>();
-  late final TextEditingController name, age, phone, address, job;
+  late final TextEditingController name, age, months, phone, address, job;
   bool saving = false;
   bool failed = false;
 
@@ -37,7 +37,15 @@ class _PatientFormPageState extends State<PatientFormPage> {
     super.initState();
     final profile = widget.profile;
     name = TextEditingController(text: profile?['fullName'] as String?);
-    age = TextEditingController(text: profile?['age']?.toString());
+    final years = int.tryParse(profile?['age']?.toString() ?? '');
+    final remainder =
+        int.tryParse(profile?['ageMonths']?.toString() ?? '') ?? 0;
+    age = TextEditingController(
+      text: years == 0 && remainder > 0 ? '' : years?.toString(),
+    );
+    months = TextEditingController(
+      text: remainder > 0 ? remainder.toString() : '',
+    );
     final rawPhones = profile?['phones'];
     final legacyPhone = profile?['phone'];
     final phones = rawPhones is List
@@ -53,7 +61,7 @@ class _PatientFormPageState extends State<PatientFormPage> {
 
   @override
   void dispose() {
-    for (final controller in [name, age, phone, address, job]) {
+    for (final controller in [name, age, months, phone, address, job]) {
       controller.dispose();
     }
     super.dispose();
@@ -68,7 +76,8 @@ class _PatientFormPageState extends State<PatientFormPage> {
         .toList();
     final values = <String, dynamic>{
       'fullName': name.text.trim(),
-      'age': int.parse(latinDigits(age.text.trim())),
+      'age': int.tryParse(latinDigits(age.text.trim())) ?? 0,
+      'ageMonths': int.tryParse(latinDigits(months.text.trim())) ?? 0,
       'phones': phones.isEmpty ? ['N/A'] : phones,
       'address': address.text.trim(),
       'job': job.text.trim(),
@@ -118,16 +127,34 @@ class _PatientFormPageState extends State<PatientFormPage> {
             padding: const EdgeInsets.all(16),
             children: [
               _field(name, strings.fullName, required: true),
-              _field(
-                age,
-                strings.age,
-                keyboard: TextInputType.number,
-                validator: (value) {
-                  final parsed = int.tryParse(latinDigits(value?.trim() ?? ''));
-                  return parsed == null || parsed < 0 || parsed > 130
-                      ? strings.invalidAge
-                      : null;
-                },
+              Text(strings.age),
+              const SizedBox(height: 6),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _field(
+                      age,
+                      strings.years,
+                      keyboard: TextInputType.number,
+                      validator: (value) =>
+                          validateAgePart(value, months.text, 130)
+                          ? null
+                          : strings.invalidAge,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _field(
+                      months,
+                      strings.months,
+                      keyboard: TextInputType.number,
+                      validator: (value) => validateAgePart(value, age.text, 11)
+                          ? null
+                          : strings.invalidMonths,
+                    ),
+                  ),
+                ],
               ),
               _field(
                 phone,
@@ -208,8 +235,8 @@ class _VisitPageState extends State<VisitPage> {
   final picker = ImagePicker();
   final photos = <QueuedPhoto>[];
   List<VisitEntry> history = [];
-  DateTime visitDate = DateTime.now();
-  String? chosenVisit;
+  final String today = clinicDay();
+  Timer? _dayTimer;
   String? error;
   late final String? _uid;
   StreamSubscription<List<VisitEntry>>? _historySubscription;
@@ -232,11 +259,21 @@ class _VisitPageState extends State<VisitPage> {
   void initState() {
     super.initState();
     _uid = session.account?.uid;
+    _dayTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (_canRead &&
+          today != clinicDay() &&
+          !saving &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).removeRoute(ModalRoute.of(context)!);
+      }
+    });
     final patient = widget.patient;
     if (patient == null || _uid == null) return;
     loadingHistory = session.online;
     unawaited(_loadCachedHistory(patient.id));
-    _historySubscription = session.api.watchVisits(patient.id).listen((visits) {
+    _historySubscription = session.api.watchVisits(patient.id, today).listen((
+      visits,
+    ) {
       if (!_canRead) return;
       _historyTimeout?.cancel();
       setState(() {
@@ -253,7 +290,9 @@ class _VisitPageState extends State<VisitPage> {
     try {
       final visits = await session.store.history(_uid!, patient);
       if (_canRead && !_serverHistory && visits != null) {
-        setState(() => history = visits);
+        setState(
+          () => history = visits.where((visit) => visit.date == today).toList(),
+        );
       }
     } catch (_) {
       _showHistoryError();
@@ -278,6 +317,7 @@ class _VisitPageState extends State<VisitPage> {
 
   @override
   void dispose() {
+    _dayTimer?.cancel();
     _historyTimeout?.cancel();
     unawaited(_historySubscription?.cancel());
     super.dispose();
@@ -311,17 +351,6 @@ class _VisitPageState extends State<VisitPage> {
     } finally {
       if (mounted) setState(() => openingProfile = false);
     }
-  }
-
-  Future<void> _chooseDate() async {
-    final today = DateTime.now();
-    final selected = await showDatePicker(
-      context: context,
-      initialDate: visitDate,
-      firstDate: DateTime(today.year - 30),
-      lastDate: today,
-    );
-    if (selected != null && mounted) setState(() => visitDate = selected);
   }
 
   Future<void> _pick(ImageSource source) async {
@@ -361,6 +390,10 @@ class _VisitPageState extends State<VisitPage> {
     required String kind,
   }) async {
     if (saving || picking) return;
+    if (today != clinicDay() || (existing != null && existing.date != today)) {
+      setState(() => error = context.text.dayChanged);
+      return;
+    }
     setState(() {
       saving = true;
       error = null;
@@ -373,7 +406,7 @@ class _VisitPageState extends State<VisitPage> {
         resolveVisitByDate: provisional,
         requestedKind: kind,
         photos: photos,
-        date: existing?.date ?? dayString(visitDate),
+        date: today,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -383,8 +416,9 @@ class _VisitPageState extends State<VisitPage> {
           ),
         ),
       );
-      if (widget.patient == null) {
-        // Restore the route's pop state before closing the first-visit form.
+      if (widget.patient == null ||
+          (existing == null && photos.isEmpty && Navigator.canPop(context))) {
+        // Return to the directory after a photo-free check-in.
         setState(() => saving = false);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) Navigator.pop(context, true);
@@ -412,17 +446,6 @@ class _VisitPageState extends State<VisitPage> {
     }
   }
 
-  String _visitLabel(VisitEntry visit) {
-    final time = DateTime.tryParse(visit.createdAt)?.toLocal();
-    return [
-      context.visitDateLabel(visit.date),
-      if (time != null)
-        MaterialLocalizations.of(context)
-            .formatTimeOfDay(TimeOfDay.fromDateTime(time)),
-      if (visit.kind == 'free-reexam') context.text.freeReexam,
-    ].join(' · ');
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
@@ -438,11 +461,7 @@ class _VisitPageState extends State<VisitPage> {
       final visits = patient == null
           ? <VisitEntry>[]
           : session.withPendingVisits(patient.id, history);
-      final today = dayString(visitDate);
-      final todayVisit = visitForDay(visits, today);
-      final selected =
-          visits.where((visit) => visit.id == chosenVisit).firstOrNull ??
-          todayVisit;
+      final selected = visitForDay(visits, today);
       final existing = selected != null;
       final provisional =
           selected != null &&
@@ -459,7 +478,7 @@ class _VisitPageState extends State<VisitPage> {
         child: Scaffold(
           appBar: AppBar(
             title: Text(
-              patient == null ? strings.firstVisit : strings.patientVisits,
+              patient == null ? strings.firstVisit : strings.todayVisit,
             ),
             actions: [
               if (patient != null)
@@ -489,24 +508,8 @@ class _VisitPageState extends State<VisitPage> {
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 8),
-                if (patient == null)
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: busy ? null : _chooseDate,
-                      icon: const Icon(Icons.calendar_today),
-                      label: Text(context.visitDateLabel(today)),
-                    ),
-                  )
-                else
-                  Text(
-                    strings.visitDate(
-                      context.visitDateLabel(selected?.date ?? today),
-                    ),
-                  ),
-                if (todayVisit != null &&
-                    selected?.date == today &&
-                    strings.visitRecorded.isNotEmpty)
+                Text(strings.visitDate(context.visitDateLabel(today))),
+                if (selected != null && strings.visitRecorded.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(strings.visitRecorded),
@@ -558,39 +561,6 @@ class _VisitPageState extends State<VisitPage> {
                   ),
                 if (loadingHistory || openingProfile)
                   const LinearProgressIndicator(),
-                if (visits.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: InputDecorator(
-                      decoration: InputDecoration(
-                        labelText: strings.selectVisit,
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: selected?.id ?? '',
-                          isExpanded: true,
-                          onChanged: busy
-                              ? null
-                              : (value) => setState(() => chosenVisit = value),
-                          items: [
-                            if (todayVisit == null)
-                              DropdownMenuItem(
-                                value: '',
-                                child: Text(strings.newVisit),
-                              ),
-                            for (final visit in visits)
-                              DropdownMenuItem(
-                                value: visit.id,
-                                child: Text(
-                                  _visitLabel(visit),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
                 if (patient != null &&
                     !loadingHistory &&
                     !_serverHistory &&
@@ -607,7 +577,9 @@ class _VisitPageState extends State<VisitPage> {
                   ),
                 const SizedBox(height: 22),
                 Text(
-                  strings.photos,
+                  existing || knownOffline
+                      ? strings.photos
+                      : strings.optionalPhotos,
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 if (patient != null && selected != null)
@@ -696,6 +668,8 @@ class _VisitPageState extends State<VisitPage> {
                         ? strings.saving
                         : existing || knownOffline
                         ? strings.savePhotos
+                        : kind == 'free-reexam'
+                        ? strings.recordReexam
                         : strings.recordVisit,
                   ),
                 ),

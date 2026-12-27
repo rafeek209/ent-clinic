@@ -12,7 +12,7 @@ import {
   type QueryDocumentSnapshot,
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
-import { clinicPaymentDate, readPrice, utcBoundsForClinicMonth } from "@/lib/money"
+import { clinicPaymentDate, readPrice, utcBoundsForClinicRange } from "@/lib/money"
 
 export type Surgery = {
   id: string
@@ -157,6 +157,15 @@ export function subscribeSurgeriesForMonth(
   const startStr = `${year}-${paddedMonth}-01`
   const endStr = `${year}-${paddedMonth}-31`
 
+  return subscribeSurgeriesInRange(startStr, endStr, callback, onError)
+}
+
+export function subscribeSurgeriesInRange(
+  startStr: string,
+  endStr: string,
+  callback: (surgeries: Surgery[]) => void,
+  onError?: (error: Error) => void
+) {
   const colRef = collection(db, SURGERIES_COLLECTION)
   const q = query(
     colRef,
@@ -178,12 +187,16 @@ export function subscribeSurgeriesForMonth(
   )
 }
 
-export function watchSurgeryPayments(month: string, onChange: (surgeries: Surgery[]) => void, onError: () => void) {
-  const { start, end } = utcBoundsForClinicMonth(month)
+export function watchSurgeryPayments(from: string, through: string, onChange: (surgeries: Surgery[]) => void, onError: () => void) {
+  const { start, end } = utcBoundsForClinicRange(from, through)
   const source = query(collection(db, SURGERIES_COLLECTION),
     where("paidAt", ">=", Timestamp.fromDate(start)), where("paidAt", "<", Timestamp.fromDate(end)))
   return onSnapshot(source, { includeMetadataChanges: true }, (result) => {
     if (result.metadata.fromCache || result.metadata.hasPendingWrites) return
-    onChange(result.docs.map(readSurgery).filter((record) => record.paidAt && clinicPaymentDate(record.paidAt).startsWith(month)))
+    onChange(result.docs.map(readSurgery).filter((record) => {
+      if (!record.paidAt) return false
+      const day = clinicPaymentDate(record.paidAt)
+      return from <= day && day <= through
+    }))
   }, onError)
 }

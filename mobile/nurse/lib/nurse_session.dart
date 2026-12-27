@@ -238,6 +238,7 @@ class NurseSession extends ChangeNotifier {
     if (patient == null && newPatient == null) {
       throw StateError('Choose a patient.');
     }
+    if (date != clinicDay()) throw NurseFailure.dayChanged;
     if (existingVisit != null && photos.isEmpty) {
       throw NurseFailure.missingPhoto;
     }

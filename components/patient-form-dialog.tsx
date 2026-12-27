@@ -27,6 +27,7 @@ export function PatientFormDialog({
 }: PatientFormDialogProps) {
   const { t, isNurse } = useClinicLocale()
   const [values, setValues] = useState<Omit<Patient, "id">>(emptyPatient)
+  const [ageInput, setAgeInput] = useState({ age: "", ageMonths: "" })
   const [photos, setPhotos] = useState<File[]>([])
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -35,6 +36,10 @@ export function PatientFormDialog({
   useEffect(() => {
     if (open) {
       setPhotos([])
+      setAgeInput({
+        age: patient && (patient.age || !patient.ageMonths) ? String(patient.age) : "",
+        ageMonths: patient?.ageMonths ? String(patient.ageMonths) : "",
+      })
       setError(null)
       setIsSaving(false)
       const today = localIsoDate()
@@ -42,6 +47,7 @@ export function PatientFormDialog({
         setValues({
           fullName: patient.fullName,
           age: patient.age,
+          ageMonths: patient.ageMonths ?? 0,
           address: patient.address,
           phones: patient.phones && patient.phones.length > 0 ? [...patient.phones] : [""],
           job: patient.job,
@@ -66,7 +72,7 @@ export function PatientFormDialog({
   function handleChange(key: keyof Omit<Patient, "id" | "phones">, raw: unknown) {
     setValues((prev) => ({
       ...prev,
-      [key]: key === "age" ? Number(raw) || 0 : raw,
+      [key]: raw,
     }))
   }
 
@@ -103,6 +109,16 @@ export function PatientFormDialog({
     const fullName = values.fullName.trim()
     const job = values.job.trim()
     const address = values.address.trim()
+    if (!ageInput.age && !ageInput.ageMonths) {
+      setError("Enter an age in years or months.")
+      setIsSaving(false)
+      return
+    }
+    if (Number(ageInput.age) > 130 || Number(ageInput.ageMonths) > 11) {
+      setError("Enter 0–130 years and 0–11 months.")
+      setIsSaving(false)
+      return
+    }
     if (!fullName || !job || !address) {
       setError("Please fill in the patient name, job, and address.")
       setIsSaving(false)
@@ -113,6 +129,8 @@ export function PatientFormDialog({
       await onSubmit(
         {
           ...values,
+          age: Number(ageInput.age),
+          ageMonths: Number(ageInput.ageMonths),
           fullName,
           job,
           address,
@@ -169,21 +187,23 @@ export function PatientFormDialog({
               />
             </div>
 
-            {/* Age */}
-            <div>
-              <label htmlFor="age" className="mb-1.5 block text-sm font-medium text-foreground">{t("Age")}</label>
-              <input
-                id="age"
-                type="number"
-                required
-                min={0}
-                disabled={isSaving}
-                value={values.age === 0 ? "" : values.age}
-                placeholder={t("e.g. 42")}
-                onChange={(e) => handleChange("age", e.target.value)}
-                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-50"
-              />
-            </div>
+            <fieldset className="min-w-0">
+              <legend className="mb-1.5 text-sm font-medium">{t("Age")}</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {(["age", "ageMonths"] as const).map((field) => (
+                  <label key={field} className="space-y-1 text-xs text-muted-foreground">
+                    <span>{t(field === "age" ? "Years" : "Months")}</span>
+                    <input id={field} type="text" inputMode="numeric" pattern={field === "age" ? "[0-9]{1,3}" : "0?[0-9]|1[01]"} disabled={isSaving} placeholder="0"
+                      value={ageInput[field]}
+                      onChange={(event) => {
+                        const digits = event.target.value.replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 15))
+                        setAgeInput({ ...ageInput, [field]: digits })
+                      }}
+                      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground" />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
 
             {/* Job */}
             <div>
@@ -216,7 +236,7 @@ export function PatientFormDialog({
             </div>
 
             {/* Last Visit Date */}
-            {!isEditing && (
+            {!isEditing && !isNurse && (
               <div className="sm:col-span-2">
                 <label htmlFor="lastVisit" className="mb-1.5 block text-sm font-medium text-foreground">{t("First visit date")}</label>
                 <input

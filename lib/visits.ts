@@ -82,6 +82,7 @@ type RecordEncounter = {
   dateStr: string
   createdAt: string
   newPatient?: DocumentData
+  photoReservation?: { photoOwner: string; queuedPhotoIds: string[] }
   requestedKind?: VisitKind
 }
 
@@ -181,6 +182,7 @@ async function commitPolicyEvent(encounter: RecordEncounter, type: ReExamEvent["
           createdAt,
           kind,
           recordedKind: kind,
+          ...encounter.photoReservation,
           ...(requestedKind && { requestedKind }),
         })
       } else {
@@ -213,8 +215,11 @@ export function subscribePatientVisits(
   callback: (visits: PatientVisit[]) => void,
   onError: (error: Error) => void,
   serverOnly = false,
+  day?: string,
 ) {
-  return onSnapshot(patientVisits(patientId), { includeMetadataChanges: serverOnly }, (snapshot) => {
+  const visits = patientVisits(patientId)
+  const source = day ? query(visits, where("dateStr", "==", day)) : visits
+  return onSnapshot(source, { includeMetadataChanges: serverOnly }, (snapshot) => {
     if (serverOnly && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) return
     callback(snapshot.docs.map(parseVisit).sort((a, b) =>
       b.dateStr.localeCompare(a.dateStr) || b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)

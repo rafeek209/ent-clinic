@@ -27,6 +27,25 @@ service cloud.firestore {
       return isDoctor() || isNurse();
     }
 
+    // Egypt summer time starts on April's last Friday and ends at the
+    // end of October's last Thursday. Evaluate against the server clock.
+    function lastFriday(year, month, days) {
+      let last = timestamp.date(year, month, days);
+      return last - duration.value((last.dayOfWeek() + 2) % 7, 'd');
+    }
+
+    function clinicToday() {
+      let standard = request.time + duration.value(2, 'h');
+      let summer = standard >= lastFriday(standard.year(), 4, 30)
+        && standard < lastFriday(standard.year(), 10, 31) - duration.value(1, 'h');
+      return (standard + duration.value(summer ? 1 : 0, 'h')).date();
+    }
+
+    function isToday(dateStr) {
+      let fields = dateStr.split('-');
+      return timestamp.date(int(fields[0]), int(fields[1]), int(fields[2])) == clinicToday();
+    }
+
     function validPrice(value) {
       return value is int && value >= 0 && value <= 100000000;
     }
@@ -86,6 +105,10 @@ service cloud.firestore {
         allow delete: if isDoctor();
         allow create: if isClinicStaff()
           && respectsVisitChoice()
+          && (!('queuedPhotoIds' in request.resource.data) || (isNurse()
+            && request.resource.data.photoOwner == request.auth.uid
+            && request.resource.data.queuedPhotoIds is list
+            && request.resource.data.queuedPhotoIds.size() <= 8))
           && (!('requestedKind' in request.resource.data) || request.resource.data.requestedKind == request.resource.data.kind)
           && (!('recordedKind' in request.resource.data)
             || (request.resource.data.recordedKind in ['regular', 'free-reexam']
@@ -93,9 +116,25 @@ service cloud.firestore {
           && !exists(/databases/$(database)/documents/medicalRecords/$(patientId)/removedVisits/$(visitId));
 
         match /prescriptionPhotos/{photoId} {
-          allow read, delete: if isClinicStaff();
+          function encounter() {
+            return get(/databases/$(database)/documents/patients/$(patientId)/visits/$(visitId)).data;
+          }
+
+          function nurseCanOpen() {
+            return isNurse() && isToday(encounter().dateStr);
+          }
+
+          // Offline first uploads may arrive after midnight. Only photo IDs
+          // reserved on the new check-in can finish syncing, without read access.
+          function reservedUpload() {
+            let visit = encounter();
+            return visit.get('photoOwner', '') == request.auth.uid
+              && photoId in visit.get('queuedPhotoIds', []);
+          }
+
+          allow read, delete: if isDoctor() || nurseCanOpen();
           allow create: if isNurse()
-            && exists(/databases/$(database)/documents/patients/$(patientId)/visits/$(visitId))
+            && (isToday(encounter().dateStr) || reservedUpload())
             && request.resource.data.keys().hasOnly(['uploadedBy', 'bytes'])
             && request.resource.data.uploadedBy == request.auth.uid
             && request.resource.data.bytes is bytes

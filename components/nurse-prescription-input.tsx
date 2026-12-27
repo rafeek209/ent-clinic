@@ -10,7 +10,9 @@ export function NursePrescriptionInput({
   photos,
   onChange,
   disabled,
+  optional = true,
 }: {
+  optional?: boolean
   photos: File[]
   onChange: (photos: File[]) => void
   disabled: boolean
@@ -27,7 +29,7 @@ export function NursePrescriptionInput({
   }
   return (
     <div className="rounded-lg border border-border p-3">
-      <h3 className="text-sm font-medium">{t("Prescription photos")}</h3>
+      <h3 className="text-sm font-medium">{t(optional ? "Prescription photos (optional)" : "Prescription photos")}</h3>
       <input ref={camera} type="file" accept="image/*" capture="environment" disabled={disabled || !remaining} className="hidden" onChange={select} />
       <input ref={gallery} type="file" accept="image/*" multiple={remaining > 1} disabled={disabled || !remaining} className="hidden" onChange={select} />
       <div className="mt-2 flex flex-wrap gap-2">

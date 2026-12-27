@@ -25,7 +25,7 @@ export function VisitHistory({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id="visit-history-title" className="text-lg font-semibold">Visit history</h3>
         {onOpenLegacy && (
-          <Button variant="outline" size="sm" onClick={onOpenLegacy}>
+          <Button variant="outline" size="sm" title="Earlier medical notes saved at the patient level, without a visit date" onClick={onOpenLegacy}>
             <FileClock className="size-4" /> Legacy notes
           </Button>
         )}

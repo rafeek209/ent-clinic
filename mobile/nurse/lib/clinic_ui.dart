@@ -19,6 +19,7 @@ extension ClinicContext on BuildContext {
     NurseFailure.accountRequired => text.accountRequired,
     NurseFailure.missingPhoto => text.missingPhoto,
     NurseFailure.photoLimit => text.photoLimit,
+    NurseFailure.dayChanged => text.dayChanged,
     NurseFailure.alreadyRecorded => text.visitAlreadyRecorded,
     NurseFailure.accessDenied => text.accessDenied,
     NurseFailure.signInAgain => text.signInAgain,

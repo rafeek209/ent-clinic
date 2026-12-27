@@ -29,6 +29,7 @@ export type PatientDirectoryEntry = {
 
 export type Patient = PatientDirectoryEntry & {
   age: number
+  ageMonths?: number
   address: string
   job: string
 }
@@ -65,6 +66,13 @@ export function formatDate(dateStr?: string, locale = "en-US"): string {
   return dateStr
 }
 
+export function formatAge(years: number, months = 0) {
+  const parts: string[] = []
+  if (years || !months) parts.push(`${years} ${years === 1 ? "year" : "years"}`)
+  if (months) parts.push(`${months} ${months === 1 ? "month" : "months"}`)
+  return parts.join(" ")
+}
+
 export function readPatientDirectoryEntry(id: string, data: Record<string, unknown>): PatientDirectoryEntry {
   const reExamWindow = storedReExamWindow(data)
   const phones = Array.isArray(data.phones) && data.phones.length > 0
@@ -85,6 +93,7 @@ function parsePatient(id: string, data: Record<string, unknown>): Patient {
   return {
     ...readPatientDirectoryEntry(id, data),
     age: Number(data.age) || 0,
+    ageMonths: Number(data.ageMonths) || 0,
     address: typeof data.address === "string" ? data.address : "",
     job: typeof data.job === "string" ? data.job : "",
   }
@@ -111,6 +120,7 @@ export function patientProfile(values: Omit<Patient, "id">) {
   return {
     fullName: values.fullName,
     age: values.age,
+    ageMonths: values.ageMonths ?? 0,
     address: values.address,
     phones: phones.length ? phones : ["N/A"],
     job: values.job,

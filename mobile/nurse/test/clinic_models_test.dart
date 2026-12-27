@@ -3,6 +3,22 @@ import 'package:nurse/app_update.dart';
 import 'package:nurse/models.dart';
 
 void main() {
+  test('age accepts infant months and mixed ages, including Arabic digits', () {
+    expect(validateAgePart('', '٥', 130), isTrue);
+    expect(validateAgePart('٥', '', 11), isTrue);
+    expect(validateAgePart('1', '4', 130), isTrue);
+    expect(validateAgePart('٤', '١', 11), isTrue);
+    expect(validateAgePart('12', '1', 11), isFalse);
+    expect(validateAgePart('-1', '', 11), isFalse);
+    expect(validateAgePart('', '', 130), isFalse);
+  });
+
+  test('the clinic day rolls over at Cairo midnight in summer and winter', () {
+    expect(clinicDay(DateTime.utc(2026, 7, 4, 21)), '2026-07-05');
+    expect(clinicDay(DateTime.utc(2026, 12, 4, 21, 59)), '2026-12-04');
+    expect(clinicDay(DateTime.utc(2026, 12, 4, 22)), '2026-12-05');
+  });
+
   test('a new visit opens the same 30-day window as the clinic website', () {
     final first = applyVisitPolicy(
       null,

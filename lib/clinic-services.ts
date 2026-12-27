@@ -11,7 +11,7 @@ import {
   type QueryDocumentSnapshot,
 } from "firebase/firestore"
 import { auth, db } from "@/lib/firebase"
-import { clinicPaymentDate, readPrice, utcBoundsForClinicMonth } from "@/lib/money"
+import { clinicPaymentDate, readPrice, utcBoundsForClinicRange } from "@/lib/money"
 
 export type ActiveService = {
   id: string
@@ -65,15 +65,17 @@ export function watchPatientServices(patientId: string, onChange: (services: Cli
   }, onError)
 }
 
-export function watchServicesForMonth(month: string, field: "createdAt" | "paidAt",
+export function watchServicesInRange(from: string, through: string, field: "createdAt" | "paidAt",
   onChange: (services: ClinicService[]) => void, onError: () => void) {
-  const { start, end } = utcBoundsForClinicMonth(month)
+  const { start, end } = utcBoundsForClinicRange(from, through)
   const source = query(records, where(field, ">=", Timestamp.fromDate(start)), where(field, "<", Timestamp.fromDate(end)))
   return onSnapshot(source, { includeMetadataChanges: true }, (result) => {
     if (result.metadata.fromCache || result.metadata.hasPendingWrites) return
     onChange(result.docs.map(readService).filter((record) => {
       const date = record[field]
-      return date && clinicPaymentDate(date).startsWith(month)
+      if (!date) return false
+      const day = clinicPaymentDate(date)
+      return from <= day && day <= through
     }))
   }, onError)
 }

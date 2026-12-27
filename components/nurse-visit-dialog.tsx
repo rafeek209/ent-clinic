@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ScreenPanel } from "@/components/screen-panel"
@@ -29,21 +29,27 @@ export function NurseVisitDialog({
   onClose: () => void
 }) {
   const { t, locale, isNurse } = useClinicLocale()
-  const [chosenVisitId, setChosenVisitId] = useState("")
   const [photos, setPhotos] = useState<File[]>([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const today = localIsoDate()
-  const todayVisit = visits.find((visit) => visit.dateStr === today)
-  const selectedVisit = visits.find((visit) => visit.id === chosenVisitId) ?? todayVisit
+  const [today] = useState(() => localIsoDate())
+  const selectedVisit = visits.find((visit) => visit.dateStr === today)
   const existingVisitId = selectedVisit?.id
-  const chosenDate = selectedVisit?.dateStr ?? today
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!saving && today !== localIsoDate()) onClose()
+    }, 20000)
+    return () => window.clearInterval(timer)
+  }, [today, saving, onClose])
+  const alreadyRecorded = Boolean(existingVisitId) || (patient.lastVisit === today && (historyUnavailableOffline || historyLoading))
   const eligible = isReExamAvailable(patient.reExamWindow ?? null, today)
   const [requestedKind, setRequestedKind] = useState<VisitKind | null>(null)
   const visitKind = eligible ? requestedKind : "regular"
 
   async function save(event: React.FormEvent) {
     event.preventDefault()
+    if (today !== localIsoDate()) return onClose()
+    if (saving || (alreadyRecorded ? !photos.length : !visitKind)) return
     setSaving(true)
     setError(null)
     try {
@@ -59,7 +65,7 @@ export function NurseVisitDialog({
       <header className="flex items-start justify-between gap-3 border-b border-border p-4">
         <div>
           <h2 id="new-visit-title" className="text-lg font-semibold">{t(existingVisitId ? "Prescription photos" : "Visit")}</h2>
-          <p className="text-sm text-muted-foreground" dir="auto">{patient.fullName} · {formatDate(chosenDate, locale)}</p>
+          <p className="text-sm text-muted-foreground" dir="auto">{patient.fullName} · {formatDate(today, locale)}</p>
         </div>
         <Button type="button" variant="ghost" size="icon" aria-label={t("Close")} disabled={saving} onClick={onClose}>
           <X className="size-5" />
@@ -67,46 +73,21 @@ export function NurseVisitDialog({
       </header>
       <form onSubmit={save} className="flex flex-1 flex-col gap-4 overflow-y-auto p-4">
         {error && <p role="alert" className="text-sm text-destructive">{t(error)}</p>}
-        {!existingVisitId && <VisitTypePicker value={visitKind} onChange={setRequestedKind} eligible={eligible} disabled={saving} />}
+        {!alreadyRecorded && <VisitTypePicker value={visitKind} onChange={setRequestedKind} eligible={eligible} disabled={saving} />}
         {selectedVisit && <p className="text-sm font-medium">{t(selectedVisit.kind === "free-reexam" ? "Re-examination" : "Regular visit")}
         </p>}
-        {historyLoading && <p role="status" className="text-sm text-muted-foreground">{t("Loading previous visits…")}</p>}
-        {historyUnavailableOffline && (
-          <p className="text-sm text-muted-foreground">{t("Open this patient online to save their previous visit dates on this device.")}</p>
-        )}
-        {visits.length > 0 && (
-          <details className="rounded-lg border border-border p-3 text-sm">
-            <summary className="cursor-pointer font-medium">{t("Add photos to a previous visit")}</summary>
-            <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto text-muted-foreground">
-              {visits.map((visit) => (
-                <li key={visit.id}>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="radio" name="photo-visit" value={visit.id}
-                      checked={existingVisitId === visit.id} disabled={saving}
-                      onChange={() => setChosenVisitId(visit.id)}
-                    />
-                    {formatDate(visit.dateStr, locale)}{visit.createdAt && ` · ${new Date(visit.createdAt).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`}
-                    {" · "}{t(visit.kind === "free-reexam" ? "Re-examination" : "Regular visit")}
-                  </label>
-                </li>
-              ))}
-            </ul>
-            {chosenVisitId && chosenVisitId !== todayVisit?.id && (
-              <Button type="button" variant="ghost" size="sm" onClick={() => setChosenVisitId("")} disabled={saving}>
-                {t(todayVisit ? "Switch to today's visit" : "Switch to new visit")}
-              </Button>
-            )}
-          </details>
+        {historyLoading && !existingVisitId && <p role="status" className="text-sm text-muted-foreground">{t("Loading today’s visit…")}</p>}
+        {historyUnavailableOffline && patient.lastVisit === today && !existingVisitId && (
+          <p className="text-sm text-muted-foreground">{t("Connect to open today’s visit.")}</p>
         )}
         {existingVisitId && (
           <VisitPrescriptionPhotos key={`${patient.id}/${existingVisitId}`} patientId={patient.id} visitId={existingVisitId} />
         )}
-        <NursePrescriptionInput photos={photos} onChange={setPhotos} disabled={saving} />
+        <NursePrescriptionInput optional={!alreadyRecorded} photos={photos} onChange={setPhotos} disabled={saving} />
         <div className="mt-auto flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose} disabled={saving}>{t("Cancel")}</Button>
-          <Button type="submit" disabled={saving || (existingVisitId ? !photos.length : !visitKind)}>
-            {t(saving ? "Saving…" : existingVisitId ? "Save photos" : "Record visit")}
+          <Button type="submit" disabled={saving || (alreadyRecorded ? !photos.length : !visitKind)}>
+            {t(saving ? "Saving…" : alreadyRecorded ? "Save photos" : visitKind === "free-reexam" ? "Record re-examination" : "Record visit")}
           </Button>
         </div>
       </form>

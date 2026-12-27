@@ -51,7 +51,13 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
           if (!active || !navigator.onLine || auth.currentUser?.uid !== uid) break
           try {
             const profile = visit.newPatient && patientProfile(visit.newPatient)
-            const visitId = visit.attachToVisitId ?? await recordPatientVisit({ ...visit, newPatient: profile })
+            const visitId = visit.attachToVisitId ?? await recordPatientVisit({
+              ...visit,
+              newPatient: profile,
+              photoReservation: visit.photos.length ? {
+                photoOwner: uid!, queuedPhotoIds: visit.photos.map((photo) => photo.id),
+              } : undefined,
+            })
             if (!visit.attachToVisitId) directoryChanged = true
             if (!active || auth.currentUser?.uid !== uid) break
             const photos = await Promise.all(visit.photos.map(async (photo) => ({
@@ -115,13 +121,13 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
     const creating = !("id" in patient)
     const now = new Date()
     const pendingTarget = attachToVisitId && pending.find((visit) =>
-      visit.id === attachToVisitId && !visit.attachToVisitId && !creating && visit.patientId === patient.id)
+      visit.id === attachToVisitId && visit.dateStr === localIsoDate(now) && !visit.attachToVisitId && !creating && visit.patientId === patient.id)
     const entry: PendingNurseVisit = {
       id: crypto.randomUUID(),
       uid,
       patientId: creating ? crypto.randomUUID() : patient.id,
       patientName: patient.fullName,
-      dateStr: pendingTarget ? pendingTarget.dateStr : creating && patient.lastVisit ? patient.lastVisit : localIsoDate(now),
+      dateStr: localIsoDate(now),
       createdAt: now.toISOString(),
       newPatient: creating ? patient : undefined,
       attachToVisitId: pendingTarget ? undefined : attachToVisitId,

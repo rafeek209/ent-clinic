@@ -91,16 +91,19 @@ class ClinicApi {
     }, timeout: _timeout);
   }
 
-  Stream<List<VisitEntry>> watchVisits(String patient) => _visits(patient)
-      .snapshots(includeMetadataChanges: true)
-      .where(
-        (snap) => !snap.metadata.isFromCache && !snap.metadata.hasPendingWrites,
-      )
-      .map(
-        (snap) => snap.docs
-            .map((doc) => VisitEntry.read(doc.id, doc.data()))
-            .toList(),
-      );
+  Stream<List<VisitEntry>> watchVisits(String patient, String date) =>
+      _visits(patient)
+          .where('dateStr', isEqualTo: date)
+          .snapshots(includeMetadataChanges: true)
+          .where(
+            (snap) =>
+                !snap.metadata.isFromCache && !snap.metadata.hasPendingWrites,
+          )
+          .map(
+            (snap) => snap.docs
+                .map((doc) => VisitEntry.read(doc.id, doc.data()))
+                .toList(),
+          );
 
   Stream<List<QueuedPhoto>> watchPhotos(String patient, String visit) =>
       _photos(patient, visit)
@@ -283,7 +286,7 @@ class ClinicApi {
       throw StateError('The clinic account changed.');
     }
     final visit = job.existingVisit == null
-        ? await _recordVisit(job)
+        ? await _recordVisit(job, uid, photos)
         : await _photoTarget(job);
     if (auth.currentUser?.uid != uid) {
       throw StateError('The clinic account changed.');
@@ -305,7 +308,11 @@ class ClinicApi {
         .doc(job.existingVisit)
         .get(server)
         .timeout(_timeout);
-    if (target.exists) return VisitEntry.read(target.id, target.data()!);
+    if (target.exists) {
+      final visit = VisitEntry.read(target.id, target.data()!);
+      if (visit.date != job.date) throw StateError('Visit date changed.');
+      return visit;
+    }
     // A provisional offline visit can be merged into a visit recorded on another device.
     if (!job.resolveVisitByDate) {
       throw StateError('The prescription visit is not available.');
@@ -317,7 +324,11 @@ class ClinicApi {
     return VisitEntry.read(canonical.first.id, canonical.first.data());
   }
 
-  Future<VisitEntry> _recordVisit(VisitJob job) async {
+  Future<VisitEntry> _recordVisit(
+    VisitJob job,
+    String uid,
+    List<QueuedPhoto> photos,
+  ) async {
     final patient = patients.doc(job.patientId);
     final visits = _visits(job.patientId);
     final visit = visits.doc(job.id);
@@ -423,6 +434,10 @@ class ClinicApi {
               'createdAt': job.createdAt,
               'kind': kind,
               'recordedKind': kind,
+              if (photos.isNotEmpty) ...{
+                'photoOwner': uid,
+                'queuedPhotoIds': [for (final photo in photos) photo.id],
+              },
               if (job.requestedKind != null) 'requestedKind': job.requestedKind,
             });
             if (replay != null) {

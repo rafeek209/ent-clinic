@@ -19,6 +19,7 @@ import {
   savePatientToFirestore,
   deletePatientFromFirestore,
   formatDate,
+  formatAge,
 } from "@/lib/patients"
 import {
   subscribeVisitDiagnoses,
@@ -164,6 +165,7 @@ export function DoctorDashboard() {
 
   const selectedProfile = patientDetails?.id === selectedId ? patientDetails : null
   const selectedPatient = selectedProfile ?? patients.find((p) => p.id === selectedId) ?? null
+  const todayVisit = visitHistory?.find((visit) => visit.patientId === selectedId && visit.dateStr === localIsoDate())
   const activeRecord = recordKey ? records[recordKey] : undefined
 
   useEffect(() => {
@@ -730,7 +732,7 @@ export function DoctorDashboard() {
                       </h2>
                       {selectedProfile && (
                         <p dir="auto" className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                          <span>Age {selectedProfile.age}</span>
+                          <span>Age {formatAge(selectedProfile.age, selectedProfile.ageMonths)}</span>
                           <span aria-hidden="true">·</span>
                           <span className="min-w-0 truncate">{selectedProfile.job}</span>
                         </p>
@@ -770,9 +772,15 @@ export function DoctorDashboard() {
                     {!recordKey && (
                       <>
                         <Button type="button" variant="outline" size="sm" onClick={() => setServicesOpen(true)}>Services</Button>
-                        <Button type="button" size="sm" disabled={creatingVisit || updatingFreeExam} onClick={() => { setChosenKind(null); setChoosingVisit(true); setUploadError(null) }}>
-                          <Plus className="size-4" /> New visit
-                        </Button>
+                        {todayVisit ? (
+                          <Button type="button" size="sm" onClick={() => openPatient(selectedId, todayVisit.id)}>
+                            Open today’s visit
+                          </Button>
+                        ) : (
+                          <Button type="button" size="sm" disabled={creatingVisit || updatingFreeExam} onClick={() => { setChosenKind(null); setChoosingVisit(true); setUploadError(null) }}>
+                            <Plus className="size-4" /> {selectedPatient.freeReExam ? "Record visit" : "New visit"}
+                          </Button>
+                        )}
                       </>
                     )}
                   </div>
@@ -913,7 +921,7 @@ export function DoctorDashboard() {
             {uploadError && <p role="alert" className="text-sm text-destructive">{uploadError}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setChoosingVisit(false)} disabled={creatingVisit}>Cancel</Button>
-              <Button type="button" disabled={creatingVisit || !choice} onClick={() => choice && void handleNewVisit(choice)}>Record visit</Button>
+              <Button type="button" disabled={creatingVisit || !choice} onClick={() => choice && void handleNewVisit(choice)}>{choice === "free-reexam" ? "Record re-examination" : "Record visit"}</Button>
             </div>
           </div>
         </ScreenPanel>

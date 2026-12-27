@@ -1,3 +1,4 @@
+import { localIsoDate } from "@/lib/local-date"
 import type { DirectorySnapshot } from "@/lib/patient-directory"
 import type { Patient, PatientDirectoryEntry } from "@/lib/patients"
 import type { PatientVisit } from "@/lib/visits"
@@ -20,12 +21,25 @@ const DB_NAME = "clinic-nurse-offline"
 
 function openOfflineDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2)
+    const request = indexedDB.open(DB_NAME, 3)
     request.onupgradeneeded = (event) => {
       const db = request.result
       if (event.oldVersion === 0) {
         db.createObjectStore("directory")
         db.createObjectStore("visits", { keyPath: "id" }).createIndex("uid", "uid")
+      }
+      const today = localIsoDate()
+      if (event.oldVersion === 2) {
+        const previous = request.transaction!.objectStore("patientHistory").openCursor()
+        previous.onsuccess = () => {
+          const cursor = previous.result
+          if (!cursor) return
+          const visits = (cursor.value.visits as PatientVisit[]).filter((visit) => visit.dateStr === today)
+          if (visits.length) cursor.update({ ...cursor.value, visits })
+          else cursor.delete()
+          cursor.continue()
+        }
+        return
       }
       const history = db.createObjectStore("patientHistory", { keyPath: ["uid", "patientId"] })
       history.createIndex("uid", "uid")
@@ -39,6 +53,7 @@ function openOfflineDatabase(): Promise<IDBDatabase> {
         const old = cursor.value as { patients?: PatientDirectoryEntry[]; visits?: PatientVisit[] }
         const byPatient = new Map<string, PatientVisit[]>()
         for (const visit of old.visits ?? []) {
+          if (visit.dateStr !== today) continue
           const visits = byPatient.get(visit.patientId) ?? []
           visits.push(visit)
           byPatient.set(visit.patientId, visits)
@@ -86,7 +101,7 @@ export function saveNurseDirectory(uid: string, directory: DirectorySnapshot) {
 
 export async function readNurseVisitHistory(uid: string, patientId: string): Promise<PatientVisit[] | undefined> {
   const history = await useStore("patientHistory", "readonly", (store) => store.get([uid, patientId]))
-  return history?.visits
+  return history?.visits?.filter((visit: PatientVisit) => visit.dateStr === localIsoDate())
 }
 
 export function saveNurseVisitHistory(uid: string, patientId: string, visits: PatientVisit[]) {

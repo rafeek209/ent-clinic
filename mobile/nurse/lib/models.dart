@@ -5,6 +5,22 @@ typedef Json = Map<String, dynamic>;
 String dayString(DateTime value) =>
     '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
 
+// Match the Cairo calendar used for visit dates in the clinic database.
+String clinicDay([DateTime? instant]) {
+  final standard = (instant ?? DateTime.now()).toUtc().add(
+    const Duration(hours: 2),
+  );
+  DateTime lastFriday(int month) {
+    final last = DateTime.utc(standard.year, month + 1, 0);
+    return last.subtract(Duration(days: (last.weekday - DateTime.friday) % 7));
+  }
+
+  final summer =
+      !standard.isBefore(lastFriday(4)) &&
+      standard.isBefore(lastFriday(10).subtract(const Duration(hours: 1)));
+  return dayString(summer ? standard.add(const Duration(hours: 1)) : standard);
+}
+
 String latinDigits(String value) =>
     value.replaceAllMapped(RegExp(r'[٠-٩۰-۹]'), (match) {
       final digit = match[0]!.codeUnitAt(0);
@@ -178,7 +194,7 @@ class PatientEntry {
     'reExamWindow': reExam?.json,
   };
 
-  bool get freeReExam => reExam?.available(dayString(DateTime.now())) ?? false;
+  bool get freeReExam => reExam?.available(clinicDay()) ?? false;
 }
 
 String? clinicDate(Json data) {
@@ -227,6 +243,7 @@ enum NurseFailure implements Exception {
   missingPhoto,
   photoLimit,
   alreadyRecorded,
+  dayChanged,
   accessDenied,
   signInAgain,
   verifyOnline,
@@ -350,7 +367,7 @@ List<PatientEntry> findPatients(Iterable<PatientEntry> patients, String query) {
   final text = normalizePatientSearch(query);
   final terms = text.isEmpty ? <String>[] : text.split(' ');
   final acrossDirectory = text.isNotEmpty;
-  final today = dayString(DateTime.now());
+  final today = clinicDay();
   final hits = <({PatientEntry patient, int score})>[];
   for (final patient in patients) {
     if (!acrossDirectory &&
@@ -420,3 +437,10 @@ class ActiveService {
 }
 
 class ServiceChanged implements Exception {}
+
+bool validateAgePart(String? value, String other, int maximum) {
+  final input = latinDigits(value?.trim() ?? '');
+  if (input.isEmpty) return other.trim().isNotEmpty;
+  final number = int.tryParse(input);
+  return number != null && number >= 0 && number <= maximum;
+}

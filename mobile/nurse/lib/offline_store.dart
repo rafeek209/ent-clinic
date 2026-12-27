@@ -34,6 +34,50 @@ class OfflineStore {
         if (oldVersion < 2) await _createVisitPhotosAndPreferences(db);
       },
     );
+    // Purge old gallery copies on launch. Unsynced images live in the separate jobs queue.
+    final today = clinicDay();
+    await db.transaction((tx) async {
+      final datePattern = '%"dateStr":"$today"%';
+      await tx.delete(
+        'history',
+        where: 'value NOT LIKE ?',
+        whereArgs: [datePattern],
+      );
+      await tx.delete(
+        'visit_photos',
+        where: '''
+        NOT EXISTS (SELECT 1 FROM history h
+          WHERE h.uid = visit_photos.uid AND h.patient = visit_photos.patient
+          AND instr(h.value, '"id":"' || visit_photos.visit || '"') > 0)
+      ''',
+      );
+      final rows = await tx.query(
+        'history',
+        columns: ['uid', 'patient', 'value'],
+        where: 'value LIKE ?',
+        whereArgs: ['%},{%'],
+      );
+      for (final row in rows) {
+        final uid = row['uid'] as String;
+        final patient = row['patient'] as String;
+        final entries = jsonDecode(row['value'] as String) as List;
+        final current = entries
+            .where((entry) => entry['dateStr'] == today)
+            .toList();
+        if (current.length == entries.length) continue;
+        await tx.update(
+          'history',
+          {'value': jsonEncode(current)},
+          where: 'uid = ? AND patient = ?',
+          whereArgs: [uid, patient],
+        );
+        await tx.delete(
+          'visit_photos',
+          where: 'uid = ? AND patient = ? AND visit != ?',
+          whereArgs: [uid, patient, current.isEmpty ? '' : current.first['id']],
+        );
+      }
+    });
     return OfflineStore._(db);
   }
 
@@ -118,7 +162,12 @@ class OfflineStore {
     await db.insert('history', {
       'uid': uid,
       'patient': patient,
-      'value': jsonEncode(visits.map((visit) => visit.json).toList()),
+      'value': jsonEncode(
+        visits
+            .where((visit) => visit.date == clinicDay())
+            .map((visit) => visit.json)
+            .toList(),
+      ),
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -308,7 +357,9 @@ class OfflineStore {
           if (saved.id != visit.id) saved,
         visit,
       ]);
-      await _writeVisitPhotos(tx, uid, job.patientId, visit.id, photos);
+      if (visit.date == clinicDay()) {
+        await _writeVisitPhotos(tx, uid, job.patientId, visit.id, photos);
+      }
       await tx.delete(
         'jobs',
         where: 'uid = ? AND id = ?',

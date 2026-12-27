@@ -37,12 +37,11 @@ export function clinicPaymentDate(date: Date): string {
     parts.find(({ type }) => type === "day")?.value].join("-")
 }
 
-export function utcBoundsForClinicMonth(month: string): { start: Date; end: Date } {
-  const start = new Date(`${month}-01T00:00:00Z`)
-  const end = new Date(start)
-  end.setUTCMonth(end.getUTCMonth() + 1)
-  // The caller checks the exact Cairo month for records near midnight.
+export function utcBoundsForClinicRange(from: string, through: string) {
+  const start = new Date(`${from}T00:00:00Z`)
+  const end = new Date(`${through}T00:00:00Z`)
+  // Pad UTC bounds, then filter by the exact inclusive Cairo dates across DST.
   start.setUTCDate(start.getUTCDate() - 1)
-  end.setUTCDate(end.getUTCDate() + 1)
+  end.setUTCDate(end.getUTCDate() + 2)
   return { start, end }
 }
