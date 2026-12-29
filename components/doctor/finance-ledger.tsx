@@ -20,7 +20,7 @@ interface Charge {
   date: string
   paid: string
   status: string
-  price: number | null
+  price: number
   overridden?: boolean
 }
 
@@ -62,7 +62,7 @@ function PriceEditor({ row, close }: { row: Charge; close: () => void }) {
     setChanges(snapshot.docs.map((item) => item.data()).filter((item) => item.at)
       .sort((a, b) => b.at.toMillis() - a.at.toMillis()).map((item) =>
         item.at.toDate().toLocaleString("en-GB", { timeZone: "Africa/Cairo" }) + " · " +
-        (item.previous === null ? "Unpriced" : formatPrice(item.previous)) + " → " + formatPrice(item.price)))
+        (item.previous === null ? "No previous price" : formatPrice(item.previous)) + " → " + formatPrice(item.price)))
   }, () => setError("Could not load price history.")), [row.ref.path])
 
   return <form className="space-y-3 rounded-xl border border-primary/40 bg-card p-4" onSubmit={async (event) => {
@@ -109,19 +109,21 @@ export function FinanceLedger({ patients, visits, surgeries, services, start, en
     const names = new Map(patients.map((patient) => [patient.id, patient.fullName]))
     const list: Charge[] = []
     for (const { visit, price, overridden } of visits) {
+      if (price === null) continue
       const kind = billingKind(visit) === "free-reexam" ? "Re-examination" : "Visit"
       list.push({
         ref: doc(db, "medicalRecords", visit.patientId, "visitCharges", visit.id), overridden,
         patient: names.get(visit.patientId) || visit.patientName, category: kind, description: kind,
-        date: visit.dateStr, paid: price === null ? "" : visit.dateStr, status: price === null ? "Unpriced" : "Recorded", price,
+        date: visit.dateStr, paid: visit.dateStr, status: "Paid", price,
       })
     }
     for (const item of surgeries) {
+      if (item.price === null) continue
       list.push({
         ref: doc(db, "surgeries", item.id), patient: item.patientName, category: "Surgery",
         description: item.description, date: item.dateStr, price: item.price,
         paid: item.paidAt ? clinicPaymentDate(item.paidAt) : "",
-        status: item.paidAt ? "Paid" : item.price === null ? "Unpriced" : "Awaiting payment",
+        status: item.paidAt ? "Paid" : "Awaiting payment",
       })
     }
     for (const item of services) {
@@ -140,7 +142,7 @@ export function FinanceLedger({ patients, visits, surgeries, services, start, en
   }, [patients, visits, surgeries, services, category, status, search])
 
   const received = rows.filter((row) => row.paid >= start && row.paid <= end)
-  const sum = (items: Charge[]) => formatPrice(items.reduce((total, row) => total + (row.price ?? 0), 0))
+  const sum = (items: Charge[]) => formatPrice(items.reduce((total, row) => total + row.price, 0))
   return <section className="space-y-4">
     <div className="flex flex-wrap gap-2">
       <input type="search" aria-label="Patient or procedure" placeholder="Patient or procedure" className={field} value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -148,7 +150,7 @@ export function FinanceLedger({ patients, visits, surgeries, services, start, en
         {["All types", ...types].map((type) => <option key={type}>{type}</option>)}
       </select>
       <select className={field} aria-label="Payment status" value={status} onChange={(e) => setStatus(e.target.value)}>
-        {["All statuses", "Recorded", "Paid", "Awaiting payment", "Unpriced", "Cancelled"].map((name) => <option key={name}>{name}</option>)}
+        {["All statuses", "Paid", "Awaiting payment", "Cancelled"].map((name) => <option key={name}>{name}</option>)}
       </select>
     </div>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -177,7 +179,7 @@ export function FinanceLedger({ patients, visits, surgeries, services, start, en
             <td className="whitespace-nowrap p-2"><Button size="sm" variant="outline" aria-label={`Edit price for ${row.patient} · ${row.description} · ${row.date}`} onClick={(event) => {
               setEditing(row)
               event.currentTarget.closest("section")?.scrollIntoView()
-            }}>{row.price === null ? "Set price" : formatPrice(row.price)}</Button></td>
+            }}>{formatPrice(row.price)}</Button></td>
           </tr>)}</tbody>
       </table>
     </div>
