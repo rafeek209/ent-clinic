@@ -1,6 +1,6 @@
 const CACHE = "clinic-offline-shell-v1"
 const SHELLS = ["/", "/nurse"]
-const IMAGES = ["/icon.png", "/icon-192.png", "/apple-icon.png", "/favicon.ico", "/logo.png"]
+const IMAGES = ["/icon.png", "/icon-192.png", "/apple-icon.png", "/favicon.ico", "/clinic-mark.png"]
 
 self.addEventListener("install", () => self.skipWaiting())
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()))
@@ -23,7 +23,7 @@ async function prepareShell(path, extraAssets) {
     if (!response.ok) throw new Error("Could not download the clinic app assets.")
     await cache.put(asset, response)
   }))
-  for (const asset of ["/manifest.webmanifest", ...IMAGES.map((image) => image + "?v=2")]) {
+  for (const asset of ["/manifest.webmanifest", ...IMAGES.map((image) => image + (image === "/clinic-mark.png" || image === "/favicon.ico" ? "?v=3" : "?v=2"))]) {
     const response = await fetch(asset).catch(() => null)
     if (response?.ok) await cache.put(asset, response)
   }

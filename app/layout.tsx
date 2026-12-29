@@ -10,8 +10,8 @@ export const metadata: Metadata = {
   applicationName: 'ENT Clinic',
   icons: {
     icon: [
-      { url: '/favicon.ico?v=2', sizes: 'any' },
-      { url: '/icon.png?v=2', type: 'image/png', sizes: '512x512' },
+      { url: '/favicon.ico?v=3', sizes: 'any' },
+      { url: '/icon.png?v=3', type: 'image/png', sizes: '512x512' },
     ],
     apple: '/apple-icon.png?v=2',
   },
