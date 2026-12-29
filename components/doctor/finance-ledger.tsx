@@ -129,7 +129,7 @@ export function FinanceLedger({ patients, visits, surgeries, services, start, en
         ref: doc(db, "clinicServices", item.id), patient: item.patientName, category: "Service",
         description: item.name, date: clinicPaymentDate(item.createdAt), price: item.price,
         paid: item.paidAt ? clinicPaymentDate(item.paidAt) : "",
-        status: item.status === "cancelled" ? "Cancelled" : item.status === "completed" ? "Completed" : item.paidAt ? "Paid" : "Awaiting payment",
+        status: item.status === "cancelled" ? "Cancelled" : item.paidAt ? "Paid" : "Awaiting payment",
       })
     }
     const term = search.trim().toLowerCase()
@@ -148,7 +148,7 @@ export function FinanceLedger({ patients, visits, surgeries, services, start, en
         {["All types", ...types].map((type) => <option key={type}>{type}</option>)}
       </select>
       <select className={field} aria-label="Payment status" value={status} onChange={(e) => setStatus(e.target.value)}>
-        {["All statuses", "Recorded", "Paid", "Completed", "Awaiting payment", "Unpriced", "Cancelled"].map((name) => <option key={name}>{name}</option>)}
+        {["All statuses", "Recorded", "Paid", "Awaiting payment", "Unpriced", "Cancelled"].map((name) => <option key={name}>{name}</option>)}
       </select>
     </div>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -160,21 +160,24 @@ export function FinanceLedger({ patients, visits, surgeries, services, start, en
     </div>
     <p className="text-sm text-muted-foreground">Visits count on check-in. Services and surgeries count on payment. Rows include activity or payment in the selected period.</p>
     {editing && <PriceEditor key={editing.ref.path} row={editing} close={() => setEditing(null)} />}
+    <p className="text-sm text-muted-foreground">Select a price to edit it or review changes.</p>
     <h3 className="font-semibold">Payment history · {rows.length}</h3>
     <div className="overflow-x-auto rounded-lg border">
       <table className="w-full text-start text-sm">
-        <thead className="bg-muted/50"><tr>{["Date", "Patient", "Type", "Description", "Status", "Counted on", "Price", ""].map((value) =>
+        <thead className="bg-muted/50"><tr>{["Date", "Patient", "Type", "Status", "Price"].map((value) =>
           <th key={value} className="p-2 text-start">{value}</th>)}</tr></thead>
         <tbody className="divide-y">{rows.slice(0, visible).map((row) =>
           <tr key={row.ref.path}>
             <td className="whitespace-nowrap p-2">{row.date}</td><td className="p-2" dir="auto">{row.patient}</td>
-            <td className="p-2">{row.category}</td><td className="max-w-60 whitespace-pre-line break-words p-2" dir="auto">{row.description}</td>
-            <td className="p-2">{row.status}</td><td className="whitespace-nowrap p-2">{row.paid || "—"}</td>
-            <td className="whitespace-nowrap p-2 font-semibold">{row.price === null ? "Unpriced" : formatPrice(row.price)}</td>
-            <td className="p-2"><Button size="sm" variant="outline" onClick={(event) => {
+            <td className="p-2">
+              {row.category}
+              {["Surgery", "Service"].includes(row.category) && <div dir="auto" className="max-w-60 break-words text-xs text-muted-foreground">{row.description}</div>}
+            </td>
+            <td className="p-2">{row.status}</td>
+            <td className="whitespace-nowrap p-2"><Button size="sm" variant="outline" aria-label={`Edit price for ${row.patient} · ${row.description} · ${row.date}`} onClick={(event) => {
               setEditing(row)
               event.currentTarget.closest("section")?.scrollIntoView()
-            }}>Edit price</Button></td>
+            }}>{row.price === null ? "Set price" : formatPrice(row.price)}</Button></td>
           </tr>)}</tbody>
       </table>
     </div>
