@@ -49,7 +49,7 @@ export function PatientFormDialog({
           age: patient.age,
           ageMonths: patient.ageMonths ?? 0,
           address: patient.address,
-          phones: patient.phones && patient.phones.length > 0 ? [...patient.phones] : [""],
+          phones: patient.phones?.some((phone) => phone !== "N/A") ? patient.phones.filter((phone) => phone !== "N/A") : [""],
           job: patient.job,
           lastVisit: patient.lastVisit || today,
           freeReExam: Boolean(patient.freeReExam),
@@ -79,7 +79,8 @@ export function PatientFormDialog({
   function handlePhoneChange(index: number, val: string) {
     setValues((prev) => {
       const nextPhones = [...prev.phones]
-      nextPhones[index] = val
+      const numbers = val.split(/[,،;؛\n]/)
+      nextPhones.splice(index, 1, ...numbers.map((number) => number.trimStart()))
       return { ...prev, phones: nextPhones }
     })
   }
@@ -258,13 +259,13 @@ export function PatientFormDialog({
               {values.phones.map((phone, idx) => (
                 <div key={idx} className="flex items-center gap-2">
                   <input
-                    type="tel"
+                    type="tel" dir="ltr"
                     required={idx === 0}
                     disabled={isSaving}
                     value={phone}
                     placeholder={`${t("Phone")} ${idx + 1}`}
                     onChange={(e) => handlePhoneChange(idx, e.target.value)}
-                    className="flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-50"
+                    className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-50"
                   />
                   {values.phones.length > 1 && (
                     <button

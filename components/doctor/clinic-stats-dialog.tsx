@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { FinanceLedger } from "@/components/doctor/finance-ledger"
 import { Button } from "@/components/ui/button"
 import { ScreenPanel } from "@/components/screen-panel"
 import { VisitRateSettings } from "@/components/doctor/visit-rate-settings"
@@ -39,7 +40,8 @@ function ReportTable({ headings, children }: { headings: string[]; children: Rea
   </div>
 }
 
-export function ClinicStatsDialog({ patients, onClose, onOpenPatient }: {
+export function ClinicStatsDialog({ finance = false, patients, onClose, onOpenPatient }: {
+  finance?: boolean
   patients: PatientDirectoryEntry[]
   onClose: () => void
   onOpenPatient: (patientId: string) => void
@@ -111,7 +113,7 @@ export function ClinicStatsDialog({ patients, onClose, onOpenPatient }: {
         regularRevenue += price ?? 0
       }
       totals.earned += price ?? 0
-      return { visit, price }
+      return { visit, price, overridden: adjustments.has(visitKey(visit)) }
     }).sort((a, b) => b.visit.dateStr.localeCompare(a.visit.dateStr) || b.visit.createdAt.localeCompare(a.visit.createdAt))
 
     for (const item of surgeries) totalsFor(item.patientId).surgery++
@@ -151,11 +153,25 @@ export function ClinicStatsDialog({ patients, onClose, onOpenPatient }: {
   return (
     <ScreenPanel labelledBy="clinic-stats-title" onClose={onClose} maxWidthClass="md:max-w-5xl">
       <header className="flex items-center justify-between border-b border-border p-4">
-        <h2 id="clinic-stats-title" className="text-lg font-semibold">Clinic Stats</h2>
+        <h2 id="clinic-stats-title" className="text-lg font-semibold">{finance ? "Finance" : "Clinic Stats"}</h2>
         <Button type="button" variant="outline" onClick={onClose}>Close</Button>
       </header>
       <div className="flex-1 space-y-5 overflow-auto p-4">
         <div className="flex flex-wrap items-center gap-3">
+          {finance && <select aria-label="Reporting period" className="rounded border border-input bg-background p-2 text-sm" value="" onChange={(event) => {
+            const today = clinicPaymentDate(new Date())
+            const start = new Date(today + "T00:00:00Z")
+            const choice = event.target.value
+            if (choice === "all") return setRange({ start: "1900-01-01", end: today })
+            if (choice === "year") return setRange({ start: today.slice(0, 4) + "-01-01", end: today })
+            if (choice === "month") start.setUTCDate(1)
+            else start.setUTCDate(start.getUTCDate() - Number(choice) + 1)
+            setRange({ start: start.toISOString().slice(0, 10), end: today })
+          }}>
+            <option value="" disabled>Quick dates</option>
+            <option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+            <option value="month">This month to date</option><option value="year">This year to date</option><option value="all">All history through today</option>
+          </select>}
           {(["start", "end"] as const).map((key) => (
             <label key={key} className="flex items-center gap-2 text-sm font-medium">
               {key === "start" ? "Start date" : "End date"}
@@ -171,7 +187,7 @@ export function ClinicStatsDialog({ patients, onClose, onOpenPatient }: {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!validRange && <p role="alert" className="text-sm text-destructive">Select both dates. The end date must be on or after the start date.</p>}
         {validRange && !data && !error && !rateError && <p role="status" className="text-sm text-muted-foreground">Loading report…</p>}
-        {validRange && data && <>
+        {validRange && data && (finance ? <FinanceLedger patients={patients} visits={data.visitRows} surgeries={data.surgeryRows} services={data.serviceRows} start={start} end={end} /> : <>
           <section className="space-y-2">
             <h3 className="font-semibold">Recorded earnings</h3>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -245,7 +261,7 @@ export function ClinicStatsDialog({ patients, onClose, onOpenPatient }: {
               </tr>)}
             </ReportTable> : <p className="text-sm text-muted-foreground">No services added or paid in this period.</p>}
           </section>
-        </>}
+        </>)}
       </div>
     </ScreenPanel>
   )

@@ -1,3 +1,4 @@
+import { logPriceChange } from "@/lib/price-history"
 import {
   collection,
   addDoc,
@@ -87,6 +88,7 @@ export async function updateSurgery(
     const current = (await transaction.get(docRef)).data()
     if (!current) throw new Error("This surgery was removed.")
     if (current.paidAt && current.price !== price) throw new Error("Payment has already been recorded at the previous price.")
+    logPriceChange(transaction, docRef, readPrice(current.price), price)
     transaction.update(docRef, {
       description: description.trim(),
       dateStr,

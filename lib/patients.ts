@@ -46,6 +46,12 @@ export const emptyPatient: Omit<Patient, "id"> = {
 
 const PATIENTS_COLLECTION = "patients"
 
+function phoneList(values: string[]) {
+  return values.flatMap((value) => value.split(/[,،;؛\n]/))
+    .map((phone) => phone.trim().replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15)))
+    .filter((phone) => phone && phone !== "N/A")
+}
+
 /**
  * Formats a "YYYY-MM-DD" string or date into a readable format like "Aug 17, 2026".
  */
@@ -75,9 +81,9 @@ export function formatAge(years: number, months = 0) {
 
 export function readPatientDirectoryEntry(id: string, data: Record<string, unknown>): PatientDirectoryEntry {
   const reExamWindow = storedReExamWindow(data)
-  const phones = Array.isArray(data.phones) && data.phones.length > 0
+  const phones = phoneList(Array.isArray(data.phones) && data.phones.length > 0
     ? data.phones.map(String).filter((phone) => phone.trim())
-    : typeof data.phone === "string" ? [data.phone] : []
+    : typeof data.phone === "string" ? [data.phone] : [])
   return {
     id,
     fullName: typeof data.fullName === "string" ? data.fullName : "",
@@ -116,7 +122,7 @@ export function subscribePatientDetails(
 }
 
 export function patientProfile(values: Omit<Patient, "id">) {
-  const phones = values.phones.map((phone) => phone.trim()).filter(Boolean)
+  const phones = phoneList(values.phones)
   return {
     fullName: values.fullName,
     age: values.age,

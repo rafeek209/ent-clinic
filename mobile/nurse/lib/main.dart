@@ -262,6 +262,7 @@ class _LoginPageState extends State<LoginPage> {
                     const SizedBox(height: 24),
                     UpdateNotice(updates: widget.updates),
                     TextField(
+                      inputFormatters: [clinicDigits],
                       controller: username,
                       enabled: !busy,
                       autofillHints: const [AutofillHints.username],
@@ -274,6 +275,7 @@ class _LoginPageState extends State<LoginPage> {
                     ),
                     const SizedBox(height: 12),
                     TextField(
+                      inputFormatters: [clinicDigits],
                       controller: password,
                       enabled: !busy,
                       obscureText: true,
@@ -419,6 +421,7 @@ class _DirectoryPageState extends State<DirectoryPage> {
                       children: [
                         UpdateNotice(updates: widget.updates),
                         TextField(
+                          inputFormatters: [clinicDigits],
                           controller: search,
                           onChanged: (_) => setState(() {}),
                           decoration: InputDecoration(

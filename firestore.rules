@@ -194,6 +194,16 @@ service cloud.firestore {
       allow delete: if isDoctor() && visitCollection in ['visitRecords', 'visitDiagnoses'];
     }
 
+    match /priceHistory/{eventId} {
+      allow read: if isDoctor();
+      allow create: if isDoctor() && request.resource.data.at == request.time
+        && request.resource.data.keys().hasOnly(['source', 'price', 'previous', 'at', 'by'])
+        && request.resource.data.source is string
+        && request.resource.data.by == request.auth.uid
+        && validPrice(request.resource.data.price)
+        && (request.resource.data.previous == null || validPrice(request.resource.data.previous));
+    }
+
     match /surgeries/{surgeryId} {
       allow read, delete: if isDoctor();
       allow create: if isDoctor() && validPrice(request.resource.data.price)
@@ -201,7 +211,8 @@ service cloud.firestore {
       allow update: if isDoctor() && (
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['description', 'dateStr', 'date', 'price'])
           && validPrice(request.resource.data.price)
-          && (!('paidAt' in resource.data) || request.resource.data.price == resource.data.price))
+          && (!('paidAt' in resource.data) || request.resource.data.price == resource.data.price
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['price'])))
         || (!('paidAt' in resource.data)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paidAt'])
           && validPrice(resource.data.price) && request.resource.data.paidAt == request.time)
@@ -223,7 +234,10 @@ service cloud.firestore {
         && validServicePriceAndName(request.resource.data)
         && hasMatchingActiveService(serviceId, request.resource.data);
       allow update: if isDoctor() && (
-        (resource.data.status == 'awaiting-payment' && request.resource.data.status == 'awaiting-payment'
+        (resource.data.status in ['paid', 'completed', 'cancelled']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['price'])
+          && validPrice(request.resource.data.price))
+        || (resource.data.status == 'awaiting-payment' && request.resource.data.status == 'awaiting-payment'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'price'])
           && validServicePriceAndName(request.resource.data) && hasMatchingActiveService(serviceId, request.resource.data))
         || (resource.data.status == 'awaiting-payment' && request.resource.data.status == 'cancelled'

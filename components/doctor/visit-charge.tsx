@@ -27,7 +27,7 @@ export function VisitCharge({ visit }: { visit: PatientVisit }) {
     setWorking(true)
     setError("")
     try {
-      await saveVisitAdjustment(visit, amount)
+      await saveVisitAdjustment(visit, amount, charge)
       setPrice(null)
     } catch {
       setError("Could not save the visit price.")

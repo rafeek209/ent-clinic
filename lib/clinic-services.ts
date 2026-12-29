@@ -1,3 +1,4 @@
+import { logPriceChange } from "@/lib/price-history"
 import {
   Timestamp,
   collection,
@@ -93,6 +94,7 @@ export async function saveClinicService(input: ServiceInput, id?: string) {
       const previous = await transaction.get(record)
       if (previous.data()?.status !== "awaiting-payment") throw new Error("This service is no longer awaiting payment.")
       patientName = previous.data()!.patientName
+      logPriceChange(transaction, record, previous.data()!.price, input.price)
       transaction.update(record, { name, price: input.price })
     } else {
       transaction.set(record, { ...input, name, status: "awaiting-payment", createdAt: serverTimestamp() })

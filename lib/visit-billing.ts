@@ -1,3 +1,4 @@
+import { logPriceChange } from "@/lib/price-history"
 import {
   collection,
   collectionGroup,
@@ -6,6 +7,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  runTransaction,
   where,
   type QueryDocumentSnapshot,
 } from "firebase/firestore"
@@ -47,9 +49,15 @@ export function watchVisitAdjustment(visit: VisitReference, onChange: (price: nu
   }, onError)
 }
 
-export function saveVisitAdjustment(visit: VisitReference, price: number) {
+export function saveVisitAdjustment(visit: VisitReference, price: number, original: number | null) {
   if (readPrice(price) === null) throw new Error("Enter a valid price.")
-  return setDoc(adjustmentRef(visit), { price, dateStr: visit.dateStr, updatedAt: serverTimestamp() })
+  const ref = adjustmentRef(visit)
+  return runTransaction(db, async (transaction) => {
+    const old = (await transaction.get(ref)).data()
+    if (old && old.price !== original) throw new Error("This price has changed.")
+    logPriceChange(transaction, ref, original, price)
+    transaction.set(ref, { price, dateStr: visit.dateStr, updatedAt: serverTimestamp() })
+  })
 }
 
 export function watchVisitAdjustments(start: string, end: string, onChange: (adjustments: Map<string, number>) => void, onError: () => void) {

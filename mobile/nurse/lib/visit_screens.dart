@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as image;
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
@@ -28,7 +29,8 @@ class PatientFormPage extends StatefulWidget {
 
 class _PatientFormPageState extends State<PatientFormPage> {
   final _form = GlobalKey<FormState>();
-  late final TextEditingController name, age, months, phone, address, job;
+  late final TextEditingController name, age, months, address, job;
+  final phoneFields = <TextEditingController>[];
   bool saving = false;
   bool failed = false;
 
@@ -54,14 +56,30 @@ class _PatientFormPageState extends State<PatientFormPage> {
               .where((phone) => phone != 'N/A')
               .toList()
         : [if (legacyPhone is String && legacyPhone != 'N/A') legacyPhone];
-    phone = TextEditingController(text: phones.join(', '));
+    for (final raw in phones) {
+      for (final number in raw.split(RegExp(r'[,،;؛\n]'))) {
+        if (number.trim().isNotEmpty) {
+          phoneFields.add(
+            TextEditingController(text: latinDigits(number.trim())),
+          );
+        }
+      }
+    }
+    if (phoneFields.isEmpty) phoneFields.add(TextEditingController());
     address = TextEditingController(text: profile?['address'] as String?);
     job = TextEditingController(text: profile?['job'] as String?);
   }
 
   @override
   void dispose() {
-    for (final controller in [name, age, months, phone, address, job]) {
+    for (final controller in [
+      name,
+      age,
+      months,
+      ...phoneFields,
+      address,
+      job,
+    ]) {
       controller.dispose();
     }
     super.dispose();
@@ -69,10 +87,9 @@ class _PatientFormPageState extends State<PatientFormPage> {
 
   Future<void> submit() async {
     if (saving || !_form.currentState!.validate()) return;
-    final phones = latinDigits(phone.text)
-        .split(RegExp(r'[,،;؛\n]'))
-        .map((value) => value.trim())
-        .where((value) => value.isNotEmpty)
+    final phones = phoneFields
+        .map((field) => latinDigits(field.text.trim()))
+        .where((number) => number.isNotEmpty)
         .toList();
     final values = <String, dynamic>{
       'fullName': name.text.trim(),
@@ -156,11 +173,43 @@ class _PatientFormPageState extends State<PatientFormPage> {
                   ),
                 ],
               ),
-              _field(
-                phone,
-                strings.phoneNumbers,
-                keyboard: TextInputType.phone,
-                hint: strings.phoneHint,
+              for (final field in phoneFields)
+                Row(
+                  key: ObjectKey(field),
+                  children: [
+                    Expanded(
+                      child: _field(
+                        field,
+                        '${strings.phoneNumbers} ${phoneFields.indexOf(field) + 1}',
+                        keyboard: TextInputType.phone,
+                      ),
+                    ),
+                    if (phoneFields.length > 1)
+                      IconButton(
+                        tooltip: strings.removePhone,
+                        icon: const Icon(Icons.remove_circle_outline),
+                        onPressed: saving
+                            ? null
+                            : () {
+                                setState(() => phoneFields.remove(field));
+                                WidgetsBinding.instance.addPostFrameCallback(
+                                  (_) => field.dispose(),
+                                );
+                              },
+                      ),
+                  ],
+                ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: saving
+                      ? null
+                      : () => setState(
+                          () => phoneFields.add(TextEditingController()),
+                        ),
+                  icon: const Icon(Icons.add),
+                  label: Text(strings.addPhone),
+                ),
               ),
               _field(address, strings.address, required: true),
               _field(job, strings.occupation, required: true),
@@ -195,17 +244,22 @@ class _PatientFormPageState extends State<PatientFormPage> {
     TextEditingController controller,
     String label, {
     bool required = false,
-    String? hint,
     TextInputType? keyboard,
     String? Function(String?)? validator,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: TextFormField(
       controller: controller,
+      textDirection: keyboard == TextInputType.phone ? TextDirection.ltr : null,
+      inputFormatters: [
+        clinicDigits,
+        if (keyboard == TextInputType.phone)
+          FilteringTextInputFormatter.deny(RegExp(r'[,،;؛\n]')),
+      ],
       enabled: !saving,
       keyboardType: keyboard,
       textInputAction: TextInputAction.next,
-      decoration: InputDecoration(labelText: label, helperText: hint),
+      decoration: InputDecoration(labelText: label),
       validator:
           validator ??
           (value) => required && (value?.trim().isEmpty ?? true)

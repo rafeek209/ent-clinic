@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'l10n/generated/clinic_localizations.dart';
 import 'models.dart';
@@ -155,3 +156,8 @@ ThemeData clinicTheme(Brightness brightness) {
     ),
   );
 }
+
+final clinicDigits = TextInputFormatter.withFunction((previous, next) {
+  if (!next.composing.isCollapsed) return next;
+  return next.copyWith(text: latinDigits(next.text));
+});

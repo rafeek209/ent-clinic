@@ -86,7 +86,7 @@ const arabic: Record<string, string> = {
   "Phone Numbers": "أرقام الهاتف",
   "Phone": "رقم الهاتف",
   "Remove phone number": "حذف رقم الهاتف",
-  "Add Phone Number": "إضافة رقم هاتف",
+  "Add Phone Number": "إضافة رقم هاتف آخر",
   "e.g. Jane Doe": "الاسم الكامل",
   "e.g. 42": "مثال: ٤٢",
   "e.g. Teacher": "مثال: معلّم",

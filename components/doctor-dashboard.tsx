@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic"
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
-import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus, ChartColumn } from "lucide-react"
+import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus, Wallet, ChartColumn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { VisitHistory } from "@/components/doctor/visit-history"
 import { grantPatientReExam, recordPatientVisit, removePatientVisit, subscribePatientVisits, type PatientVisit } from "@/lib/visits"
@@ -76,6 +76,7 @@ export function DoctorDashboard() {
   const [creatingVisit, setCreatingVisit] = useState(false)
   const [choosingVisit, setChoosingVisit] = useState(false)
   const [chosenKind, setChosenKind] = useState<VisitKind | null>(null)
+  const [financeOpen, setFinanceOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const [servicesOpen, setServicesOpen] = useState(false)
   const [removingVisit, setRemovingVisit] = useState(false)
@@ -589,6 +590,9 @@ export function DoctorDashboard() {
             <FileText className="h-4 w-4 sm:mr-2" />
             <span className="hidden sm:inline">Logs</span>
           </Button>
+          <Button variant="outline" size="sm" aria-label="Finance" title="Finance" onClick={() => setFinanceOpen(true)} className="bg-transparent px-2 sm:px-3">
+            <Wallet className="size-4" /> <span className="hidden sm:inline">Finance</span>
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setStatsOpen(true)} aria-label="Stats" className="bg-transparent px-2 sm:px-3">
             <ChartColumn className="size-4" /> <span className="hidden sm:inline">Stats</span>
           </Button>
@@ -894,6 +898,7 @@ export function DoctorDashboard() {
         />
       )}
 
+      {financeOpen && <ClinicStatsDialog finance patients={patients} onClose={() => setFinanceOpen(false)} onOpenPatient={(id) => { if (openPatient(id)) setFinanceOpen(false) }} />}
       {statsOpen && <ClinicStatsDialog patients={patients} onClose={() => setStatsOpen(false)} onOpenPatient={(id) => {
         if (openPatient(id)) setStatsOpen(false)
       }} />}

@@ -1,3 +1,4 @@
+import { DigitInput } from "@/components/digit-input"
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { AuthProvider } from '@/lib/auth-context'
@@ -35,6 +36,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className="antialiased bg-background text-foreground min-h-dvh overflow-x-hidden">
         <AuthProvider>
+          <DigitInput />
           {children}
         </AuthProvider>
         <Analytics />
