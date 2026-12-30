@@ -125,7 +125,12 @@ export function ReportPrice(source: PriceSource) {
   const [editing, setEditing] = useState<Charge | null>(null)
   const price = "visit" in source ? source.price : "service" in source ? source.service.price : source.surgery.price
   return <>
-    <Button size="sm" variant="outline" title="Edit price and view changes" onClick={() => setEditing(chargeFor(source))}>
+    <Button
+      size="sm"
+      className="cursor-pointer bg-sky-700 text-white hover:bg-sky-800 dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
+      title="Edit price and view changes"
+      onClick={() => setEditing(chargeFor(source))}
+    >
       {price === null ? "Set price" : formatPrice(price)}
     </Button>
     {editing && <ScreenPanel labelledBy="edit-price" zClass="z-[60]">
