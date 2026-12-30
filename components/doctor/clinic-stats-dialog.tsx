@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState, type ReactNode } from "react"
-import { FinanceLedger } from "@/components/doctor/finance-ledger"
+import { ReportPrice } from "@/components/doctor/report-price"
 import { Button } from "@/components/ui/button"
 import { ScreenPanel } from "@/components/screen-panel"
 import { VisitRateSettings } from "@/components/doctor/visit-rate-settings"
@@ -25,10 +25,6 @@ type ClinicReport = {
   paidSurgeries: Surgery[]
 }
 
-function tableAmount(price: number | null) {
-  return price === null ? "Unpriced" : formatPrice(price)
-}
-
 function ReportTable({ headings, children }: { headings: string[]; children: ReactNode }) {
   return <div className="overflow-x-auto rounded-lg border border-border">
     <table className="w-full text-start text-sm">
@@ -40,8 +36,7 @@ function ReportTable({ headings, children }: { headings: string[]; children: Rea
   </div>
 }
 
-export function ClinicStatsDialog({ finance = false, patients, onClose, onOpenPatient }: {
-  finance?: boolean
+export function ClinicStatsDialog({ patients, onClose, onOpenPatient }: {
   patients: PatientDirectoryEntry[]
   onClose: () => void
   onOpenPatient: (patientId: string) => void
@@ -153,12 +148,12 @@ export function ClinicStatsDialog({ finance = false, patients, onClose, onOpenPa
   return (
     <ScreenPanel labelledBy="clinic-stats-title" onClose={onClose} maxWidthClass="md:max-w-5xl">
       <header className="flex items-center justify-between border-b border-border p-4">
-        <h2 id="clinic-stats-title" className="text-lg font-semibold">{finance ? "Finance" : "Clinic Stats"}</h2>
+        <h2 id="clinic-stats-title" className="text-lg font-semibold">Clinic Stats</h2>
         <Button type="button" variant="outline" onClick={onClose}>Close</Button>
       </header>
       <div className="flex-1 space-y-5 overflow-auto p-4">
         <div className="flex flex-wrap items-center gap-3">
-          {finance && <select aria-label="Reporting period" className="rounded border border-input bg-background p-2 text-sm" value="" onChange={(event) => {
+          <select aria-label="Reporting period" className="rounded border border-input bg-background p-2 text-sm" value="" onChange={(event) => {
             const today = clinicPaymentDate(new Date())
             const start = new Date(today + "T00:00:00Z")
             const choice = event.target.value
@@ -171,7 +166,7 @@ export function ClinicStatsDialog({ finance = false, patients, onClose, onOpenPa
             <option value="" disabled>Quick dates</option>
             <option value="1">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
             <option value="month">This month to date</option><option value="year">This year to date</option><option value="all">All history through today</option>
-          </select>}
+          </select>
           {(["start", "end"] as const).map((key) => (
             <label key={key} className="flex items-center gap-2 text-sm font-medium">
               {key === "start" ? "Start date" : "End date"}
@@ -187,9 +182,10 @@ export function ClinicStatsDialog({ finance = false, patients, onClose, onOpenPa
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!validRange && <p role="alert" className="text-sm text-destructive">Select both dates. The end date must be on or after the start date.</p>}
         {validRange && !data && !error && !rateError && <p role="status" className="text-sm text-muted-foreground">Loading report…</p>}
-        {validRange && data && (finance ? <FinanceLedger patients={patients} visits={data.visitRows} surgeries={data.surgeryRows} services={data.serviceRows} start={start} end={end} /> : <>
+        {validRange && data && (<>
           <section className="space-y-2">
             <h3 className="font-semibold">Recorded earnings</h3>
+            <p className="text-sm text-muted-foreground">Select a price in the tables below to edit it or review changes.</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {[
                 ["Total", data.totalRevenue],
@@ -228,10 +224,10 @@ export function ClinicStatsDialog({ finance = false, patients, onClose, onOpenPa
           <section className="space-y-2">
             <h3 className="font-semibold">Visit charges</h3>
             {data.visitRows.length ? <ReportTable headings={["Visit date", "Patient", "Visit type", "Charge"]}>
-              {data.visitRows.slice(0, visibleVisits).map(({ visit, price }) => <tr key={visitKey(visit)}>
+              {data.visitRows.slice(0, visibleVisits).map(({ visit, price, overridden }) => <tr key={visitKey(visit)}>
                 <td className={cell}>{formatDate(visit.dateStr)}</td><td className={cell} dir="auto">{visit.patientName}</td>
                 <td className={cell}>{billingKind(visit) === "free-reexam" ? "Re-examination" : "New visit"}</td>
-                <td className={cell}>{tableAmount(price)}</td>
+                <td className={cell}><ReportPrice visit={visit} price={price} overridden={overridden} /></td>
               </tr>)}
             </ReportTable> : <p className="text-sm text-muted-foreground">No visits in this period.</p>}
             {data.visitRows.length > visibleVisits && <Button type="button" size="sm" variant="outline" onClick={() => setVisibleVisits((previous) => previous + pageSize)}>Show more visits</Button>}
@@ -243,7 +239,7 @@ export function ClinicStatsDialog({ finance = false, patients, onClose, onOpenPa
               {data.surgeryRows.map((entry) => <tr key={entry.id}>
                 <td className={cell}>{formatDate(entry.dateStr)}</td><td className={cell} dir="auto">{entry.patientName}</td>
                 <td className={`${cell} min-w-32 whitespace-pre-wrap`} dir="auto">{entry.description}</td>
-                <td className={`${cell} whitespace-nowrap`}>{tableAmount(entry.price)}</td>
+                <td className={`${cell} whitespace-nowrap`}><ReportPrice surgery={entry} /></td>
                 <td className={`${cell} whitespace-nowrap`}>{entry.paidAt ? formatDate(clinicPaymentDate(entry.paidAt)) : entry.price === null ? "—" : "Awaiting payment"}</td>
               </tr>)}
             </ReportTable> : <p className="text-sm text-muted-foreground">No surgeries scheduled or paid in this period.</p>}
@@ -255,7 +251,7 @@ export function ClinicStatsDialog({ finance = false, patients, onClose, onOpenPa
               {data.serviceRows.map((entry) => <tr key={entry.id}>
                 <td className={cell}>{formatDate(clinicPaymentDate(entry.createdAt))}</td>
                 <td className={cell} dir="auto">{entry.patientName}</td><td className={cell} dir="auto">{entry.name}</td>
-                <td className={`${cell} whitespace-nowrap`}>{formatPrice(entry.price)}</td>
+                <td className={`${cell} whitespace-nowrap`}><ReportPrice service={entry} /></td>
                 <td className={cell}>{serviceStatus[entry.status]}</td>
                 <td className={cell}>{entry.paidAt ? formatDate(clinicPaymentDate(entry.paidAt)) : "—"}</td>
               </tr>)}
