@@ -12,7 +12,8 @@ service cloud.firestore {
     }
 
     function usesCurrentSignIn(profile) {
-      return !('signInEmail' in profile) || request.auth.token.email == profile.signInEmail;
+      return !('signInEmail' in profile) || request.auth.token.email == profile.signInEmail
+        || request.auth.token.email == profile.get('pendingSignInEmail', '');
     }
 
     function isDoctor() {
@@ -89,8 +90,19 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isAuthenticated() && request.auth.uid == userId
-        && (resource == null || usesCurrentSignIn(resource.data));
+      allow get: if (isAuthenticated() && request.auth.uid == userId
+        && (resource == null || usesCurrentSignIn(resource.data)))
+        || (isDoctor() && resource.data.role == 'nurse');
+      allow update: if isDoctor() && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 180
+        && (request.auth.uid == userId || resource.data.role == 'nurse')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pendingSignInEmail', 'signInEmail'])
+        && (
+          (request.resource.data.signInEmail == resource.data.signInEmail
+            && (!('pendingSignInEmail' in request.resource.data)
+              || request.resource.data.pendingSignInEmail.matches('^[a-z0-9][a-z0-9._-]{0,31}@staff[.]ent-clinic[.]invalid$')))
+          || (request.resource.data.signInEmail == resource.data.get('pendingSignInEmail', '')
+            && !('pendingSignInEmail' in request.resource.data))
+        );
     }
 
     match /patients/{patientId} {

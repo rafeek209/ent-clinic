@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic"
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
-import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus, ChartColumn } from "lucide-react"
+import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus, Settings, ChartColumn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { VisitHistory } from "@/components/doctor/visit-history"
 import { grantPatientReExam, recordPatientVisit, removePatientVisit, subscribePatientVisits, type PatientVisit } from "@/lib/visits"
@@ -53,7 +53,10 @@ const ClinicStatsDialog = dynamic(() => import("@/components/doctor/clinic-stats
 const SurgeryCalendarDialog = dynamic(() => import("@/components/doctor/surgery-calendar-dialog").then((module) => module.SurgeryCalendarDialog))
 const PatientServices = dynamic(() => import("@/components/doctor/patient-services").then((module) => module.PatientServices))
 
+const StaffSettings = dynamic(() => import("@/components/doctor/staff-settings").then(module => module.StaffSettings))
+
 export function DoctorDashboard() {
+  const [staffOpen, setStaffOpen] = useState(false)
   // 1. Call all React Hooks at the very top level before any conditional returns
   const { user, role, loading: authLoading, roleError, logout } = useAuth()
   const directory = usePatientDirectory(role === "doctor" ? user?.uid : undefined)
@@ -589,6 +592,9 @@ export function DoctorDashboard() {
             <FileText className="h-4 w-4 sm:mr-2" />
             <span className="hidden sm:inline">Logs</span>
           </Button>
+          <Button variant="outline" size="sm" aria-label="Staff accounts" title="Staff accounts" onClick={() => setStaffOpen(true)} className="bg-transparent px-2 sm:px-3">
+            <Settings className="size-4" /> <span className="hidden sm:inline">Accounts</span>
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setStatsOpen(true)} aria-label="Stats" className="bg-transparent px-2 sm:px-3">
             <ChartColumn className="size-4" /> <span className="hidden sm:inline">Stats</span>
           </Button>
@@ -894,6 +900,7 @@ export function DoctorDashboard() {
         />
       )}
 
+      {staffOpen && <StaffSettings onClose={() => setStaffOpen(false)} />}
       {statsOpen && <ClinicStatsDialog patients={patients} onClose={() => setStatsOpen(false)} onOpenPatient={(id) => {
         if (openPatient(id)) setStatsOpen(false)
       }} />}
