@@ -5,7 +5,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { LogOut, UserRound, Pencil, Loader2, ShieldAlert, Calendar as CalendarIcon, CheckCircle2, FileText, ArrowLeft, Plus, Settings, ChartColumn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { VisitHistory } from "@/components/doctor/visit-history"
-import { grantPatientReExam, recordPatientVisit, removePatientVisit, subscribePatientVisits, type PatientVisit } from "@/lib/visits"
+import { grantPatientReExam, recordPatientVisit, removePatientVisit, subscribePatientVisits, watchVisitsInRange, type PatientVisit } from "@/lib/visits"
 import { localIsoDate } from "@/lib/local-date"
 import { PatientFormDialog } from "@/components/patient-form-dialog"
 import { ThemeToggle } from "@/components/theme-toggle"
@@ -66,6 +66,16 @@ export function DoctorDashboard() {
   const [query, setQuery] = useState("")
   const directoryQuery = useDeferredValue(query)
   const [visibleCount, setVisibleCount] = useState(60)
+  const [today, setToday] = useState(localIsoDate)
+  const [dayFilter, setDayFilter] = useState("today")
+  const visitDay = dayFilter === "today" ? today : dayFilter
+  const [attendanceRetry, setAttendanceRetry] = useState(0)
+  const [attendance, setAttendance] = useState<{
+    day: string
+    visits: Map<string, PatientVisit>
+    failed?: boolean
+  } | null>(null)
+  const daily = attendance?.day === visitDay ? attendance : null
   const [statusFilter, setStatusFilter] = useState<PatientStatusFilter>("all")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null)
@@ -157,18 +167,36 @@ export function DoctorDashboard() {
     return () => unsubscribe()
   }, [selectedId, selectedVisitId, selectedVisitDate, recordKey, user, role])
 
-  const filtered = useMemo(
-    () =>
-      searchPatients(patients, {
-        query: directoryQuery,
-        status: statusFilter,
-      }),
-    [patients, directoryQuery, statusFilter]
-  )
+  useEffect(() => {
+    const updateDay = () => setToday(localIsoDate())
+    const timer = window.setInterval(updateDay, 60_000)
+    window.addEventListener("focus", updateDay)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener("focus", updateDay)
+    }
+  }, [])
+
+  useEffect(() => {
+    setAttendance(null)
+    setVisibleCount(60)
+    if (!visitDay || !user || role !== "doctor") return
+    return watchVisitsInRange(visitDay, visitDay, (visits) => {
+      const byPatient = new Map<string, PatientVisit>()
+      for (const visit of visits) byPatient.set(visit.patientId, visit)
+      setAttendance({ day: visitDay, visits: byPatient })
+      if (visits.length) directory.refresh()
+    }, () => setAttendance({ day: visitDay, visits: new Map(), failed: true }))
+  }, [visitDay, user, role, directory.refresh, attendanceRetry])
+
+  const filtered = useMemo(() => {
+    const candidates = visitDay ? patients.filter(patient => daily?.visits.has(patient.id)) : patients
+    return searchPatients(candidates, { query: directoryQuery, status: statusFilter })
+  }, [patients, directoryQuery, statusFilter, visitDay, daily])
 
   const selectedProfile = patientDetails?.id === selectedId ? patientDetails : null
   const selectedPatient = selectedProfile ?? patients.find((p) => p.id === selectedId) ?? null
-  const todayVisit = visitHistory?.find((visit) => visit.patientId === selectedId && visit.dateStr === localIsoDate())
+  const todayVisit = visitHistory?.find((visit) => visit.patientId === selectedId && visit.dateStr === today)
   const activeRecord = recordKey ? records[recordKey] : undefined
 
   useEffect(() => {
@@ -626,6 +654,19 @@ export function DoctorDashboard() {
           } w-full flex-col border-r border-border bg-card md:w-80 md:flex`}
         >
           <div className="border-b border-border p-4">
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+              <input
+                type="date"
+                aria-label="Visit date"
+                className="h-8 min-w-0 flex-1 rounded-lg border border-input bg-background px-2 text-sm"
+                value={visitDay}
+                onChange={(event) => setDayFilter(event.target.value === today ? "today" : event.target.value)}
+              />
+              <Button size="sm" variant={dayFilter === "today" ? "default" : "outline"}
+                aria-pressed={dayFilter === "today"} onClick={() => setDayFilter("today")}>Today</Button>
+              <Button size="sm" variant={!visitDay ? "default" : "outline"}
+                aria-pressed={!visitDay} onClick={() => setDayFilter("")}>All dates</Button>
+            </div>
             <PatientSearchFilters
               compact
               query={query}
@@ -642,7 +683,10 @@ export function DoctorDashboard() {
                 {filtered.length} patient{filtered.length === 1 ? "" : "s"}
                 {directory.refreshing && " · Syncing"}
               </p>
-              <Button variant="ghost" size="sm" disabled={directory.refreshing} onClick={() => directory.refresh(true)}>
+              <Button variant="ghost" size="sm" disabled={directory.refreshing} onClick={() => {
+                if (daily?.failed) setAttendanceRetry(attempt => attempt + 1)
+                directory.refresh(true)
+              }}>
                 Refresh
               </Button>
               <Button size="sm" onClick={() => setAddDialogOpen(true)}>
@@ -656,15 +700,18 @@ export function DoctorDashboard() {
             {directory.error && (
               <p role="alert" className="px-2 py-2 text-sm text-destructive">{directory.error}</p>
             )}
-            {directory.loading ? (
+            {daily?.failed ? (
+              <p role="alert" className="px-2 py-3 text-sm text-destructive">Could not load visits for this day. Press Refresh to retry.</p>
+            ) : directory.loading || (visitDay && !daily) ? (
               <div className="flex h-32 items-center justify-center">
                 <Loader2 className="h-5 w-5 animate-spin text-primary" />
               </div>
             ) : filtered.length === 0 && !directory.refreshing ? (
-              <p className="px-2 py-6 text-center text-sm text-muted-foreground">No patients found</p>
+              <p className="px-2 py-6 text-center text-sm text-muted-foreground">{visitDay && !directoryQuery.trim() && statusFilter === "all" ? "No visits recorded for this day" : "No patients found"}</p>
             ) : (
               filtered.slice(0, visibleCount).map((patient) => {
                 const isActive = patient.id === selectedId
+                const encounter = daily?.visits.get(patient.id)
                 return (
                   <div
                     key={patient.id}
@@ -694,7 +741,9 @@ export function DoctorDashboard() {
                           )}
                         </span>
                         <span className="block text-xs text-muted-foreground truncate">
-                          {formatDate(patient.lastVisit)}
+                          {encounter
+                            ? formatDate(encounter.dateStr) + (encounter.kind === "free-reexam" ? " · Re-examination" : " · Visit")
+                            : formatDate(patient.lastVisit)}
                         </span>
                       </span>
                     </button>
