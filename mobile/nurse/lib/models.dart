@@ -21,6 +21,23 @@ String clinicDay([DateTime? instant]) {
   return dayString(summer ? standard.add(const Duration(hours: 1)) : standard);
 }
 
+// Same baseline as the website for profiles saved before age tracking.
+({int years, int months}) currentAge(Json profile, String today) {
+  final start = DateTime.tryParse(
+    profile['ageRecordedOn'] as String? ?? '2026-12-30',
+  );
+  final end = DateTime.parse(today);
+  final years = int.tryParse(profile['age'].toString()) ?? 0;
+  final months = int.tryParse(profile['ageMonths'].toString()) ?? 0;
+  var total = years * 12 + months;
+  if (start != null && end.isAfter(start)) {
+    total += (end.year - start.year) * 12 + end.month - start.month;
+    final lastDay = DateTime(end.year, end.month + 1, 0).day;
+    if (end.day < start.day && end.day < lastDay) total--;
+  }
+  return (years: total ~/ 12, months: total % 12);
+}
+
 String latinDigits(String value) =>
     value.replaceAllMapped(RegExp(r'[٠-٩۰-۹]'), (match) {
       final digit = match[0]!.codeUnitAt(0);

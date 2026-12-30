@@ -50,7 +50,7 @@ export function useNurseOffline(uid: string | undefined, onDirectoryChange: () =
         for (const visit of queued) {
           if (!active || !navigator.onLine || auth.currentUser?.uid !== uid) break
           try {
-            const profile = visit.newPatient && patientProfile(visit.newPatient)
+            const profile = visit.newPatient && patientProfile(visit.newPatient, visit.dateStr)
             const visitId = visit.attachToVisitId ?? await recordPatientVisit({
               ...visit,
               newPatient: profile,

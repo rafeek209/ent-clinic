@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import { X, Loader2, AlertCircle, Plus, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { emptyPatient, type Patient } from "@/lib/patients"
+import { currentAge, emptyPatient, type Patient } from "@/lib/patients"
 import { localIsoDate } from "@/lib/local-date"
 import { NursePrescriptionInput } from "@/components/nurse-prescription-input"
 import { useClinicLocale } from "@/components/clinic-locale"
@@ -36,18 +36,18 @@ export function PatientFormDialog({
   useEffect(() => {
     if (open) {
       setPhotos([])
+      const today = localIsoDate()
+      const current = currentAge(patient ?? emptyPatient, today)
       setAgeInput({
-        age: patient && (patient.age || !patient.ageMonths) ? String(patient.age) : "",
-        ageMonths: patient?.ageMonths ? String(patient.ageMonths) : "",
+        age: patient && (current.age || !current.ageMonths) ? String(current.age) : "",
+        ageMonths: current.ageMonths ? String(current.ageMonths) : "",
       })
       setError(null)
       setIsSaving(false)
-      const today = localIsoDate()
       if (patient) {
         setValues({
           fullName: patient.fullName,
-          age: patient.age,
-          ageMonths: patient.ageMonths ?? 0,
+          ...current,
           address: patient.address,
           phones: patient.phones?.some((phone) => phone !== "N/A") ? patient.phones.filter((phone) => phone !== "N/A") : [""],
           job: patient.job,
@@ -126,12 +126,16 @@ export function PatientFormDialog({
       return
     }
 
+    const age = Number(ageInput.age)
+    const ageMonths = Number(ageInput.ageMonths)
+    const unchanged = patient && age === values.age && ageMonths === values.ageMonths
     try {
       await onSubmit(
         {
           ...values,
-          age: Number(ageInput.age),
-          ageMonths: Number(ageInput.ageMonths),
+          age: unchanged ? patient.age : age,
+          ageMonths: unchanged ? patient.ageMonths : ageMonths,
+          ageRecordedOn: unchanged ? patient.ageRecordedOn : localIsoDate(),
           fullName,
           job,
           address,

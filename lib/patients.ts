@@ -30,6 +30,7 @@ export type PatientDirectoryEntry = {
 export type Patient = PatientDirectoryEntry & {
   age: number
   ageMonths?: number
+  ageRecordedOn?: string
   address: string
   job: string
 }
@@ -72,6 +73,18 @@ export function formatDate(dateStr?: string, locale = "en-US"): string {
   return dateStr
 }
 
+// Older profiles recorded an age without the day it was entered.
+const legacyAgeDay = "2026-12-30"
+
+export function currentAge(patient: Pick<Patient, "age" | "ageMonths" | "ageRecordedOn">, today: string) {
+  const [year, month, day] = today.split("-").map(Number)
+  const [startYear, startMonth, startDay] = (patient.ageRecordedOn || legacyAgeDay).split("-").map(Number)
+  const anniversary = Math.min(startDay, new Date(year, month, 0).getDate())
+  const elapsed = (year - startYear) * 12 + month - startMonth - Number(day < anniversary)
+  const total = patient.age * 12 + (patient.ageMonths ?? 0) + (elapsed > 0 ? elapsed : 0)
+  return { age: Math.floor(total / 12), ageMonths: total % 12 }
+}
+
 export function formatAge(years: number, months = 0) {
   const parts: string[] = []
   if (years || !months) parts.push(`${years} ${years === 1 ? "year" : "years"}`)
@@ -100,6 +113,7 @@ function parsePatient(id: string, data: Record<string, unknown>): Patient {
     ...readPatientDirectoryEntry(id, data),
     age: Number(data.age) || 0,
     ageMonths: Number(data.ageMonths) || 0,
+    ageRecordedOn: typeof data.ageRecordedOn === "string" ? data.ageRecordedOn : legacyAgeDay,
     address: typeof data.address === "string" ? data.address : "",
     job: typeof data.job === "string" ? data.job : "",
   }
@@ -121,12 +135,13 @@ export function subscribePatientDetails(
   }, onError)
 }
 
-export function patientProfile(values: Omit<Patient, "id">) {
+export function patientProfile(values: Omit<Patient, "id">, recordedOn = localIsoDate()) {
   const phones = phoneList(values.phones)
   return {
     fullName: values.fullName,
     age: values.age,
     ageMonths: values.ageMonths ?? 0,
+    ageRecordedOn: values.ageRecordedOn || recordedOn,
     address: values.address,
     phones: phones.length ? phones : ["N/A"],
     job: values.job,

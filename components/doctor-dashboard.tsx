@@ -20,6 +20,7 @@ import {
   deletePatientFromFirestore,
   formatDate,
   formatAge,
+  currentAge,
 } from "@/lib/patients"
 import {
   subscribeVisitDiagnoses,
@@ -195,6 +196,7 @@ export function DoctorDashboard() {
   }, [patients, directoryQuery, statusFilter, visitDay, daily])
 
   const selectedProfile = patientDetails?.id === selectedId ? patientDetails : null
+  const age = selectedProfile && currentAge(selectedProfile, today)
   const selectedPatient = selectedProfile ?? patients.find((p) => p.id === selectedId) ?? null
   const todayVisit = visitHistory?.find((visit) => visit.patientId === selectedId && visit.dateStr === today)
   const activeRecord = recordKey ? records[recordKey] : undefined
@@ -785,9 +787,9 @@ export function DoctorDashboard() {
                       <h2 dir="auto" className="flex flex-wrap items-center gap-2 text-xl font-semibold text-foreground break-words">
                         <span>{selectedPatient.fullName}</span>
                       </h2>
-                      {selectedProfile && (
+                      {selectedProfile && age && (
                         <p dir="auto" className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                          <span>Age {formatAge(selectedProfile.age, selectedProfile.ageMonths)}</span>
+                          <span>Age {formatAge(age.age, age.ageMonths)}</span>
                           <span aria-hidden="true">·</span>
                           <span className="min-w-0 truncate">{selectedProfile.job}</span>
                         </p>

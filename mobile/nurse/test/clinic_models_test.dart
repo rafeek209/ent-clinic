@@ -3,6 +3,17 @@ import 'package:nurse/app_update.dart';
 import 'package:nurse/models.dart';
 
 void main() {
+  test('patient ages advance by completed clinic months', () {
+    final teen = {'age': 17, 'ageRecordedOn': '2026-05-18'};
+    expect(currentAge(teen, '2027-05-17'), (years: 17, months: 11));
+    expect(currentAge(teen, '2027-05-18'), (years: 18, months: 0));
+    final baby = {'age': 0, 'ageMonths': 11, 'ageRecordedOn': '2028-01-31'};
+    expect(currentAge(baby, '2028-02-28'), (years: 0, months: 11));
+    expect(currentAge(baby, '2028-02-29'), (years: 1, months: 0));
+    expect(currentAge(baby, '2028-03-30'), (years: 1, months: 0));
+    expect(currentAge(baby, '2028-03-31'), (years: 1, months: 1));
+  });
+
   test('age accepts infant months and mixed ages, including Arabic digits', () {
     expect(validateAgePart('', '٥', 130), isTrue);
     expect(validateAgePart('٥', '', 11), isTrue);

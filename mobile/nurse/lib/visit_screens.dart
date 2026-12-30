@@ -30,6 +30,7 @@ class PatientFormPage extends StatefulWidget {
 class _PatientFormPageState extends State<PatientFormPage> {
   final _form = GlobalKey<FormState>();
   late final TextEditingController name, age, months, address, job;
+  late final ({int years, int months})? initialAge;
   final phoneFields = <TextEditingController>[];
   bool saving = false;
   bool failed = false;
@@ -39,9 +40,11 @@ class _PatientFormPageState extends State<PatientFormPage> {
     super.initState();
     final profile = widget.profile;
     name = TextEditingController(text: profile?['fullName'] as String?);
-    final years = int.tryParse(profile?['age']?.toString() ?? '');
-    final remainder =
-        int.tryParse(profile?['ageMonths']?.toString() ?? '') ?? 0;
+    initialAge = profile?['age'] == null && profile?['ageMonths'] == null
+        ? null
+        : currentAge(profile!, clinicDay());
+    final years = initialAge?.years;
+    final remainder = initialAge?.months ?? 0;
     age = TextEditingController(
       text: years == 0 && remainder > 0 ? '' : years?.toString(),
     );
@@ -91,10 +94,15 @@ class _PatientFormPageState extends State<PatientFormPage> {
         .map((field) => latinDigits(field.text.trim()))
         .where((number) => number.isNotEmpty)
         .toList();
+    final years = int.tryParse(latinDigits(age.text.trim())) ?? 0;
+    final ageMonths = int.tryParse(latinDigits(months.text.trim())) ?? 0;
     final values = <String, dynamic>{
       'fullName': name.text.trim(),
-      'age': int.tryParse(latinDigits(age.text.trim())) ?? 0,
-      'ageMonths': int.tryParse(latinDigits(months.text.trim())) ?? 0,
+      if (initialAge != (years: years, months: ageMonths)) ...{
+        'age': years,
+        'ageMonths': ageMonths,
+        'ageRecordedOn': clinicDay(),
+      },
       'phones': phones.isEmpty ? ['N/A'] : phones,
       'address': address.text.trim(),
       'job': job.text.trim(),
