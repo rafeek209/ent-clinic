@@ -64,7 +64,7 @@ void main() {
     await tester.tap(find.byType(PrescriptionThumbnail));
     await tester.pumpAndSettle();
 
-    expect(find.text('El Roshetta'), findsOneWidget);
+    expect(find.text('الروشتة'), findsOneWidget);
     expect(find.byType(InteractiveViewer), findsOneWidget);
   });
 }

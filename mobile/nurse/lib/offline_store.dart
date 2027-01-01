@@ -13,7 +13,7 @@ class OfflineStore {
   static Future<OfflineStore> open() async {
     final db = await openDatabase(
       path.join(await getDatabasesPath(), 'clinic_nurse.db'),
-      version: 2,
+      version: 3,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, _) async {
         await db.execute(
@@ -32,6 +32,18 @@ class OfflineStore {
       },
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) await _createVisitPhotosAndPreferences(db);
+        if (oldVersion < 3) {
+          // Retire the test directory once. Keep visits entered after the cutoff
+          // on devices that upgrade later; queued photos cascade with their jobs.
+          await db.delete('directory');
+          await db.delete('history');
+          await db.delete('visit_photos');
+          await db.delete(
+            'jobs',
+            where: 'julianday(created) < julianday(?)',
+            whereArgs: ['2027-01-01T19:00:52Z'],
+          );
+        }
       },
     );
     // Purge old gallery copies on launch. Unsynced images live in the separate jobs queue.

@@ -1,6 +1,6 @@
 import { localIsoDate } from "@/lib/local-date"
 import type { DirectorySnapshot } from "@/lib/patient-directory"
-import type { Patient, PatientDirectoryEntry } from "@/lib/patients"
+import type { Patient } from "@/lib/patients"
 import type { PatientVisit } from "@/lib/visits"
 import type { VisitKind } from "@/lib/re-examinations"
 
@@ -21,51 +21,29 @@ const DB_NAME = "clinic-nurse-offline"
 
 function openOfflineDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 3)
+    const request = indexedDB.open(DB_NAME, 4)
     request.onupgradeneeded = (event) => {
       const db = request.result
       if (event.oldVersion === 0) {
         db.createObjectStore("directory")
         db.createObjectStore("visits", { keyPath: "id" }).createIndex("uid", "uid")
       }
-      const today = localIsoDate()
-      if (event.oldVersion === 2) {
-        const previous = request.transaction!.objectStore("patientHistory").openCursor()
-        previous.onsuccess = () => {
-          const cursor = previous.result
+      if (event.oldVersion < 2) {
+        const history = db.createObjectStore("patientHistory", { keyPath: ["uid", "patientId"] })
+        history.createIndex("uid", "uid")
+      }
+      if (event.oldVersion > 0 && event.oldVersion < 4) {
+        // Skip the pre-launch test queue even if this browser updates much later.
+        const tx = request.transaction!
+        tx.objectStore("directory").clear()
+        tx.objectStore("patientHistory").clear()
+        const pending = tx.objectStore("visits").openCursor()
+        pending.onsuccess = () => {
+          const cursor = pending.result
           if (!cursor) return
-          const visits = (cursor.value.visits as PatientVisit[]).filter((visit) => visit.dateStr === today)
-          if (visits.length) cursor.update({ ...cursor.value, visits })
-          else cursor.delete()
+          if (Date.parse(cursor.value.createdAt) < Date.parse("2027-01-01T19:00:52Z")) cursor.delete()
           cursor.continue()
         }
-        return
-      }
-      const history = db.createObjectStore("patientHistory", { keyPath: ["uid", "patientId"] })
-      history.createIndex("uid", "uid")
-      if (event.oldVersion !== 1) return
-
-      // Keep visit dates downloaded by the old app and remove profile details from its directory.
-      const cursorRequest = request.transaction!.objectStore("directory").openCursor()
-      cursorRequest.onsuccess = () => {
-        const cursor = cursorRequest.result
-        if (!cursor) return
-        const old = cursor.value as { patients?: PatientDirectoryEntry[]; visits?: PatientVisit[] }
-        const byPatient = new Map<string, PatientVisit[]>()
-        for (const visit of old.visits ?? []) {
-          if (visit.dateStr !== today) continue
-          const visits = byPatient.get(visit.patientId) ?? []
-          visits.push(visit)
-          byPatient.set(visit.patientId, visits)
-        }
-        for (const [patientId, visits] of byPatient) history.put({ uid: cursor.key, patientId, visits })
-        cursor.update({
-          scannedAt: Date.now(),
-          patients: (old.patients ?? []).map(({ id, fullName, phones, lastVisit, freeReExam, reExamWindow }) =>
-            ({ id, fullName, phones, lastVisit, freeReExam, reExamWindow })
-          ),
-        })
-        cursor.continue()
       }
     }
     request.onsuccess = () => resolve(request.result)
